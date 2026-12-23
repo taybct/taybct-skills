@@ -1,6 +1,6 @@
 # taybct-skills
 
-个人维护的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能（monorepo）** 的方式统一管理、版本化与分发。
+taybct 的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能（monorepo）** 的方式统一管理、版本化与分发。
 
 - 仓库地址：<https://gitee.com/taybct/taybct-skills>
 - 许可证：[Apache License 2.0](./LICENSE)
