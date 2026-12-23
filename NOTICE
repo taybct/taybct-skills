@@ -1,0 +1,19 @@
+# NOTICE file for taybct-skills
+
+## Copyright Information
+Copyright (c) 2026, taybct (https://github.com/taybct).
+
+This software is licensed under the Apache License, Version 2.0.
+See LICENSE file for details.
+You may obtain a copy of the License at:
+https://www.apache.org/licenses/LICENSE-2.0
+
+## Contents
+This repository contains the following self-maintained skills:
+
+- skills/license-compliance — 开源许可证与版权合规审计、修复技能
+- skills/spring-boot-maven-archetype — Spring Boot Maven Archetype 工程脚手架技能
+
+## Third-Party Components
+None. All files in this repository are original works of the copyright holder
+unless otherwise stated in the individual file header.

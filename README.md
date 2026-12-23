@@ -1,0 +1,101 @@
+# taybct-skills
+
+个人维护的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能（monorepo）** 的方式统一管理、版本化与分发。
+
+- 仓库地址：<https://gitee.com/taybct/taybct-skills>
+- 许可证：[Apache License 2.0](./LICENSE)
+
+## 技能清单
+
+| 技能 | 作用 | 典型触发场景 | 入口 |
+|------|------|--------------|------|
+| [license-compliance](./skills/license-compliance/SKILL.md) | 开源许可证与版权合规审计、修复（LICENSE / NOTICE / 源码文件头 / 复制代码归属 / THIRD-PARTY / 打包产物许可） | 检查或修复项目的 LICENSE、版权声明、Apache 2.0 规范、NOTICE、THIRD-PARTY 清单、版权链接与开发者邮箱统一（口语里说的“版本问题”也算） | `skills/license-compliance/` |
+| [spring-boot-maven-archetype](./skills/spring-boot-maven-archetype/SKILL.md) | 通过 Maven Archetype 脚手架创建可运行的 Spring Boot 工程 | 新建 Spring Boot 项目 / 生成工程骨架 / `mvn archetype:generate` / 指定 groupId、包名、Java 与 Spring Boot 版本 | `skills/spring-boot-maven-archetype/` |
+
+> 每个技能目录下的 `SKILL.md` 是唯一入口：YAML front matter 中的 `name` 与 `description` 决定技能的加载与触发；`references/` 按需读取，`scripts/` 为可执行脚本，`assets/` 为模板资源。
+
+## 目录结构
+
+```text
+taybct-skills/
+├── README.md                       # 本文件：技能清单与使用说明
+├── LICENSE                         # Apache License 2.0 全文
+├── NOTICE                          # 版权与许可声明
+├── .gitignore
+└── skills/
+    ├── license-compliance/
+    │   ├── SKILL.md                # 技能入口（front matter + 工作流程）
+    │   ├── scripts/
+    │   │   ├── audit_license.py    # 多仓库许可证合规审计
+    │   │   └── apply_headers.py    # 补齐源码 Apache 2.0 文件头
+    │   └── references/
+    │       ├── checklist.md
+    │       ├── apache-2.0-obligations.md
+    │       ├── file-header.txt
+    │       ├── notice-template.md
+    │       └── modifications-template.md
+    └── spring-boot-maven-archetype/
+        ├── SKILL.md
+        ├── scripts/
+        │   └── create_spring_boot_project.py
+        ├── assets/
+        │   └── spring-boot-starter-archetype/   # 内置 Maven archetype 模板
+        └── references/
+            ├── customizing-archetype.md
+            └── troubleshooting.md
+```
+
+## 安装与使用
+
+技能以目录为单位安装：把 `skills/<技能名>/` 整个目录复制到 WorkBuddy 的技能目录即可。
+
+| 安装范围 | 存放路径 | 说明 |
+|----------|----------|------|
+| 用户级（推荐） | `~/.workbuddy/skills/<技能名>/` | 当前用户所有项目可用 |
+| 项目级 | `<项目>/.workbuddy/skills/<技能名>/` | 仅该项目可用，可随项目提交共享 |
+
+**克隆仓库**
+
+```bash
+git clone https://gitee.com/taybct/taybct-skills.git
+```
+
+**安装全部技能（Windows PowerShell）**
+
+```powershell
+$src = ".\taybct-skills\skills"
+$dst = "$HOME\.workbuddy\skills"
+New-Item -ItemType Directory -Force -Path $dst | Out-Null
+Get-ChildItem $src -Directory | ForEach-Object {
+    Copy-Item $_.FullName -Destination $dst -Recurse -Force
+}
+```
+
+**安装全部技能（bash / Git Bash）**
+
+```bash
+mkdir -p ~/.workbuddy/skills
+cp -r taybct-skills/skills/* ~/.workbuddy/skills/
+```
+
+只装某一个技能时，把 `<技能名>` 换成上表中的目录名（如 `license-compliance`）单独复制即可。安装后新开对话，直接描述任务（或 `@技能名`）即可触发。
+
+**更新技能**
+
+```bash
+cd taybct-skills
+git pull
+# 再执行上面的复制命令覆盖到 ~/.workbuddy/skills/
+```
+
+## 新增技能
+
+1. 在 `skills/` 下新建目录，目录名用 kebab-case（与 `SKILL.md` 的 `name` 保持一致）。
+2. 编写 `SKILL.md`：front matter 至少包含 `name`、`description`（写清“什么时候用 + 能做什么 + 不适用什么”）；正文写流程与约束。
+3. 大段知识拆到 `references/`，可执行逻辑放 `scripts/`（仅依赖标准库优先），模板资源放 `assets/`。
+4. 更新本 README 的「技能清单」。
+5. 提交：`feat(skills): add <技能名>`。
+
+## 许可证
+
+本项目采用 [Apache License 2.0](./LICENSE) 许可，版权归 taybct 所有，详见 [NOTICE](./NOTICE)。
