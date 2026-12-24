@@ -11,6 +11,7 @@ taybct 的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能
 |------|------|--------------|------|
 | [license-compliance](./skills/license-compliance/SKILL.md) | 开源许可证与版权合规审计、修复（LICENSE / NOTICE / 源码文件头 / 复制代码归属 / THIRD-PARTY / 打包产物许可） | 检查或修复项目的 LICENSE、版权声明、Apache 2.0 规范、NOTICE、THIRD-PARTY 清单、版权链接与开发者邮箱统一（口语里说的“版本问题”也算） | `skills/license-compliance/` |
 | [spring-boot-maven-archetype](./skills/spring-boot-maven-archetype/SKILL.md) | 通过 Maven Archetype 脚手架创建可运行的 Spring Boot 工程 | 新建 Spring Boot 项目 / 生成工程骨架 / `mvn archetype:generate` / 指定 groupId、包名、Java 与 Spring Boot 版本 | `skills/spring-boot-maven-archetype/` |
+| [spring-taybct-release](./skills/spring-taybct-release/SKILL.md) | taybct 框架版本发布（tools → cloud / single）：分支收口、版本同步、本地测试、Maven 中央仓库上传与校验、archetype 发布、tag 与多平台 Release、博客发布日志 | 发版 / 发布新版本 / 升版本号 / 发布到 Maven 中央仓库 / 打 tag 与写 Release 发布日志 / 更新博客发布日志 | `skills/spring-taybct-release/` |
 
 > 每个技能目录下的 `SKILL.md` 是唯一入口：YAML front matter 中的 `name` 与 `description` 决定技能的加载与触发；`references/` 按需读取，`scripts/` 为可执行脚本，`assets/` 为模板资源。
 
@@ -34,15 +35,29 @@ taybct-skills/
     │       ├── file-header.txt
     │       ├── notice-template.md
     │       └── modifications-template.md
-    └── spring-boot-maven-archetype/
-        ├── SKILL.md
+    ├── spring-boot-maven-archetype/
+    │   ├── SKILL.md
+    │   ├── scripts/
+    │   │   └── create_spring_boot_project.py
+    │   ├── assets/
+    │   │   └── spring-boot-starter-archetype/   # 内置 Maven archetype 模板
+    │   └── references/
+    │       ├── customizing-archetype.md
+    │       └── troubleshooting.md
+    └── spring-taybct-release/
+        ├── SKILL.md                # 技能入口（红线、阶段总览）
         ├── scripts/
-        │   └── create_spring_boot_project.py
-        ├── assets/
-        │   └── spring-boot-starter-archetype/   # 内置 Maven archetype 模板
+        │   ├── archetype_postprocess.py   # 加工 archetype 生成产物
+        │   ├── pg_to_sqlite.py            # PostgreSQL → SQLite 转换
+        │   ├── nacos_export_config.py     # 导出 Nacos 配置到 nacos-config.zip
+        │   └── create_release.py          # 三平台 Release 创建/更新（GitCode 自动 latest）
         └── references/
-            ├── customizing-archetype.md
-            └── troubleshooting.md
+            ├── release-steps.md            # 阶段 0–9 详解
+            ├── project-matrix.md           # 仓库/远端/分支/模块/端口矩阵
+            ├── local-testing.md            # 环境探测、启动与关闭
+            ├── archetype-and-central.md    # archetype 与 Maven 中央仓库
+            ├── releases-and-blog.md        # 发布日志、tag、Release API、博客
+            └── troubleshooting.md          # 已知坑与排查
 ```
 
 ## 安装与使用

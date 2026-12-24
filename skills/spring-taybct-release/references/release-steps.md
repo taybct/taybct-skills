@@ -1,0 +1,136 @@
+# 发布步骤详解（阶段 0–9）
+
+按顺序执行。标注「问用户」的地方必须先停下来获取用户确认；标注「必备」的步骤不能省略。
+
+## 阶段 0：发布前确认
+
+1. **发布对象与顺序**
+   - 顺序：`tools` → `cloud` / `single`（cloud、single 都依赖 tools；两者相互独立，可只发其一）。
+   - `spring-taybct` 只作 cloud / single 的共同主载体，**不再发版**。
+   - single 是否发布由用户决定（可能暂不发布）；不发布时保留其分支状态，不做 tag / Release / 博客对应章节按用户口径。
+2. **版本号（问用户）**
+   - 默认当前小版本 +1；用户指定则以用户为准。
+   - Maven 与 Gradle 两套构建版本必须统一（阶段 2 校验）。
+3. **凭据与环境**
+   - JDK 21；GPG 主密钥 `7414F9E8`（`GPG_KEY_ID=7414F9E8`、`GPG_SECRET_KEY_RING_FILE=D:/dev/environment/gpg/7414F9E8.asc`、`GPG_PASSPHRASE`）。
+   - `~/.m2/settings.xml`：`localRepository`、server `taybct`（Central 用户名/令牌）、`<gpg.keyname>7414F9E8!</gpg.keyname>`（`!` 强制主密钥签名）。
+   - 令牌环境变量：`GITEE_TOKEN`、`GITCODE_TOKEN`、`GITHUB_TOKEN`（用户级环境变量，Bash 读取不到时可从注册表 `HKCU\Environment` 读取）。
+   - `~/.jreleaser/config.toml` 的 `JRELEASER_GITHUB_TOKEN`、`JRELEASER_MAVENCENTRAL_USERNAME/PASSWORD` 应与上述令牌/凭据一致（见阶段 9 清理）。
+   - 访问 `central.sonatype.com` 需走代理：从 `$HTTPS_PROXY` 提取本机端口（`http://127.0.0.1:<port>`），Java/Maven/Gradle 需显式 `-Dhttps.proxyHost` / `-Dhttps.proxyPort`。
+
+## 阶段 1：分支收口
+
+1. `git fetch --all --prune`，列本地与远端分支、各自领先/落后与是否已合并进发布分支：
+   ```bash
+   git fetch --all --prune
+   git merge-base --is-ancestor <branch> <release-branch> && echo merged || echo NOT-merged
+   git log --oneline <release-branch>..<branch> | head
+   ```
+2. **问用户**要合并哪些分支到发布分支（tools：`dev`→`main`；cloud：`cloud`；single：`single`）。不要纳入仍在开发的分支、历史维护线（2.7.x / 3.2.x）。
+3. 合并时优先 `git merge --ff-only <branch>`；不能快进再问用户用 merge 还是 rebase。
+4. 列出未跟踪文件并**问用户**处理方式；默认不动。**禁止** `git add -A`。
+
+## 阶段 2：版本号与双构建同步
+
+1. 同步核对：
+   - 仓库内如有 `check-version-sync.py`：`python check-version-sync.py`（Maven 版本属性 vs `gradle.properties`）。
+   - 逐模块比对 `pom.xml` 与 `build.gradle` 的依赖坐标、版本、作用域；已知冲突模式：`spring-boot-starter-test` 的 `test` vs `compile`、`sqlite-jdbc` 的 `optional+provided` vs `api` → **问用户**统一口径（历史上选择“Maven 改 compile”对齐 Gradle）。
+2. 改版本落点：
+   - 所有 `pom.xml`：自身 `<version>`、`<parent><version>`、`<project.version>` 属性、根 pom 的 `spring-taybct-tools.version`。
+   - `gradle.properties`：`taybct-project.version`、`taybct-project.spring-taybct-tools.version`（以及模板/项目版本属性）。
+   - `NOTICE` 标题中的 `(vX.Y.Z)`。
+   - cloud：`build.sh`、`push.sh`、`docker-build-all.sh`、`docker-run-all.sh` 的 `VERSION`/`image_version`；`archetype.properties`；`bootstrap.yml`（或 `application.yml`）的 `application.version` 与 swagger `version`。
+   - single：`archetype.properties`、`run` 模块 `application*.yml` 的版本。
+   - **不动**：`spring-boot-admin.version`（第三方版本）、`THIRD-PARTY.txt` 中依赖自身版本。
+3. 模块缺少 `pom.xml` 或 `build.gradle`（只有一套构建）→ **问用户**是否补齐；补齐后逐项对齐依赖与插件。
+4. 修编译适配（上游 API 变更、被移除的类/工具）：沿用仓库既有写法（如 `StringPool` 改用 MyBatis-Plus、分页参数改 `SqlPageParams`、`QueryWrapper` 构造）。
+5. 校验：
+   - `check-version-sync.py` 通过；全部 pom XML 可解析且 self/parent 为新版本。
+   - `./gradlew -q properties | grep version`（或 `mvn -o -N help:evaluate`）返回新版本。
+
+## 阶段 3：本地测试（仅本地，不发布）
+
+> 细则（环境探测、Nacos 导出、pgsql→sqlite、启动参数、关闭）见 `references/local-testing.md`。
+
+1. tools 本地安装（必备）：
+   ```bash
+   ./gradlew :spring-taybct-tools-dependencies:publishToMavenLocal
+   ./gradlew publishToMavenLocal
+   ```
+   本地仓库（`~/.m2/settings.xml` 的 `localRepository`，如 `D:/data/maven/repo`）下 10 个坐标 `io/github/taybct/*/<version>/` 齐全。
+2. cloud / single 把 tools 依赖版本改为新版本并编译通过（`./gradlew :<module>:bootJar`）。
+3. **问用户**环境（顺序：Nacos → Redis → 数据库 → RabbitMQ），AI 用配置里的地址/账号实测连通性；失败给出原因与修复建议。
+4. **问用户**是否把 PostgreSQL 转换为 SQLite（框架默认 PG，本地默认 SQLite）：
+   - 是：清空 `api_log`、`scheduled_log`、`scheduled_log_centralized`、`undo_log` 四张日志表 → `pg_dump` 导出 `_ini/pgsql/taybct.sql` → `pg_to_sqlite.py` 生成 `_ini/sqlite/taybct.db` → 校验表/索引/行数与 PG 一致。
+   - 否（如直接用 PG）：按 PG 启动，注意 `ENC(...)` 密文需按指南配置解密器与 SM4 密钥（`guide/dbencryptedconnect.html`）。
+5. **cloud 必备**：发布 cloud archetype 之前，重新导出 Nacos 配置覆盖 `_ini/nacos/nacos-config.zip`（`scripts/nacos_export_config.py`），确认 `dev/taybct.yml` 的 `version` 为目标版本；与发布改动一起提交。
+6. 启动后端（cloud 10 个模块 / single 1 个 `run` 模块）、启动前端并打开浏览器（**问用户**前端地址）；等用户回复验证完毕。
+7. 关闭本次启动的全部后端与前端进程；不动用户中间件；运行期被写入的受控文件（如 `_ini/sqlite/taybct.db`）问用户是否还原/提交。
+
+## 阶段 4：Archetype（cloud / single，问用户是否发布）
+
+1. 确认 `archetype.properties`（`archetype.groupId`、`archetype.artifactId`、`archetype.version`、`excludePatterns` 排除 `logs/**`、`target/**`、`**/target/**`、`build/**`、`**/build/**`、`.gradle/**`、`**/.gradle/**`、`**/.idea/**`、`**/*.iml`、`out/**`、`temp/**`、`files/**`；保留 `_ini/**`）。
+2. 生成：`mvn -o -B clean archetype:create-from-project -Darchetype.properties=./archetype.properties`。
+3. 后处理：`python <skill>/scripts/archetype_postprocess.py cloud --repo <repo>`（single 同理），校验无 `${...}` 残留、`gradle.properties`/`settings.gradle`/`archetype-metadata.xml` 正确。
+4. 本地签名安装：`mvn -o -B clean install`（`-Denv.MAVEN_GPG_PASSPHRASE="$GPG_PASSPHRASE"`），`gpg --verify` 为 `Good signature` 且 issuer 为主密钥。
+5. 用本地 catalog 生成示例项目（到临时目录，如 `D:/dev/projects/demo`），构建全部模块、按阶段 3 方式启动、前端验证，**用户确认后**关闭。
+
+## 阶段 5：Maven 中央仓库（AI 不 publish）
+
+1. 上传（先确认 `deploymentId` 成功后停下）：
+   - tools：
+     ```bash
+     GPG_KEY_ID=7414F9E8 GPG_SECRET_KEY_RING_FILE=D:/dev/environment/gpg/7414F9E8.asc \
+     ./gradlew publish --offline
+     ./gradlew publishAggregationToCentralPortal --console=plain \
+       -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=<port> \
+       -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=<port> \
+       -Dhttp.nonProxyHosts="localhost|127.0.0.1"
+     ```
+     日志出现 `deployment bundle '<deploymentId>' uploaded` 且校验通过。
+   - archetype：
+     ```bash
+     mvn -B -Denv.MAVEN_GPG_PASSPHRASE="$GPG_PASSPHRASE" \
+       -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=<port> \
+       -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=<port> \
+       -Dhttp.nonProxyHosts="localhost|127.0.0.1" clean deploy
+     ```
+     日志出现 `deploymentId: <uuid>` 与 `has been validated`。
+2. 校验：`gpg --verify` 抽查 `.jar.asc`/`.pom.asc` 的 issuer 为主密钥；每模块 `staging-deploy` / `nmcp/m2` 下 jar/sources/javadoc/pom/module 与校验和齐全。
+3. **把 deploymentId、校验结论交给用户，等用户确认是否 publish**（用户可自己在 Central Portal 点 Publish，或明确指示后调用 `POST https://central.sonatype.com/api/v1/publisher/deployment/{id}`，Basic Auth 取 `~/.m2/settings.xml` server `taybct`）。
+4. 轮询 `https://repo1.maven.org/maven2/io/github/taybct/<artifact>/<version>/`：`pom`、`jar`、`sources`、`javadoc`、`.asc` 等全部 200；下载 `.jar`/`.pom` 做 `gpg --verify`；`maven-metadata.xml` 的 `<latest>`/`<release>` 为新版本。
+
+## 阶段 6：提交、tag、推送
+
+1. 提交发布改动（`build(release): ...` 风格）；不创建任何发布日志文件。
+2. **问用户**推哪些项目/远端后推送分支：
+   - tools：`git push <remote> main`（`origin`、`github`、`gitcode`）。
+   - cloud：`git push origin cloud`；`git push <remote> cloud:main`（`origin-cloud`、`github-cloud`、`gitcode-cloud`）。
+   - single：`git push origin single`；`git push <remote> single:main`（`origin-single`、`github-single`、`gitcode-single`）。
+3. 写发布日志草稿到工作区（不入库），据此创建 annotated tag（message 为正文，先去掉 H1）：
+   ```bash
+   git tag -a <version> -F tmp/release-notes/<project>-<version>.body.md
+   git push <发版远端> <version>   # tools 推三个远端；cloud/single 只推各自的三个发版远端；origin 不推 tag
+   ```
+
+## 阶段 7：各平台 Release
+
+见 `references/releases-and-blog.md`。要点：
+
+- 发版仓库：tools 三仓；cloud / single 仅发版专用三仓。
+- Gitee / GitCode 用 `application/x-www-form-urlencoded`；GitHub 用 JSON。
+- GitCode 必须带 `release_status=latest`，或在创建后 PATCH 补齐全部字段并设 latest。
+- 核验：三平台 `/releases/latest` 指向新版本；正文与草稿一致；页面 200；GitCode 旧版本状态降为 `none`。
+
+## 阶段 8：博客发布日志
+
+见 `references/releases-and-blog.md`。要点：
+
+- 新建 `D:/dev/projects/gitee/mangocrisp/src/code/taybct/3.5.x/release/<version>.md`；frontmatter 仿旧版；`order` 与 `dir.order` 新版本递减；开头版本基线按各仓库实际 `gradle.properties` 写。
+- 本地 `pnpm run docs:build` 通过 → 提交推 `origin`、`gitcode`、`github` 三端 `main` → 等 GitHub Actions「部署文档」与「pages build and deployment」成功 → 验证线上页面 200 与关键内容。
+
+## 阶段 9：收尾
+
+1. 更新 `release-record.md`（或等价记录）与项目记忆。
+2. 检查并清理环境：`~/.jreleaser/config.toml` 的 GitHub token / Central 凭据是否与当前有效值一致（保留备份）；GPG 环境变量与 `gpg.keyname`；本地 Nacos 的 `application.version`；临时脚本/临时文件。
+3. 输出遗留项：如不够新的配置包、未发布的 single、历史缺失的博客日志、旧令牌吊销建议等。
