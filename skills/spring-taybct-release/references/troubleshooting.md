@@ -31,7 +31,7 @@
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| single `java -jar` 报 `No spring.config.import` / bean 冲突 | `bootstrap.yml` 未按 bootstrap 加载且 nacos starter 生效 | 加 `-Dspring.cloud.bootstrap.enabled=true` 并禁用 nacos config/discovery |
+| single 直接 `java -jar` 报 `No spring.config.import` / bean 冲突 | single 依赖带 nacos starter，未走 `taybct.py run` 的启动参数 | 使用 `python taybct.py run`，或手动启动时加 `-Dspring.cloud.nacos.config.enabled=false -Dspring.cloud.nacos.discovery.enabled=false` |
 | single 报 `JCE cannot authenticate` / `JCE cannot authenticate the provider BC` | bcprov 1.87 在 Spring Boot 嵌套 jar 下签名验证失败 | `-Djarmode=tools` 解包后用平坦 classpath 启动（见 `local-testing.md`），或后续升级/重打签名 |
 | single 数据源连不上 | `application-datasource.yml` 里是 `ENC(...)` 密文 | 命令行覆盖 datasource 参数，或按指南配置 SM4 解密 |
 | SQLite 报 `path to '_ini/sqlite/taybct.db' does not exist` | 启动 cwd 不对 / 父目录不存在 | 必须从项目根目录启动（`${user.dir}` = cwd）；sqlite-jdbc 不自动建父目录 |

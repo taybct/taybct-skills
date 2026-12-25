@@ -4,7 +4,7 @@
 
 进入本地测试前先问用户环境（顺序：Nacos → Redis → 数据库 → RabbitMQ），然后由 AI 自行验证：
 
-- **Nacos**（cloud 必须）：从 `spring-taybct-auth/src/main/resources/application.yml`（或 `bootstrap.yml`）读 server-addr / namespace / group / 账号，登录并拉取配置。
+- **Nacos**（cloud 必须）：从 `spring-taybct-auth/src/main/resources/application.yml` 读 server-addr / namespace / group / 账号，登录并拉取配置。
   - Nacos 3.1.0 的 v1/v2 配置接口返回 `410 Gone`，改用 v3：
     ```bash
     TOKEN=$(curl -s -X POST "http://127.0.0.1:8848/nacos/v3/auth/user/login" \
@@ -79,14 +79,13 @@ cd <cloud>
 
 ## 5. single 本地启动
 
-single 默认 `java -jar` 可能因 `bootstrap.yml` 未加载、nacos starter 冲突、bcprov 嵌套 jar 验签失败而启不来。可行方式（不改仓库）：
+single 默认 `java -jar` 可能因 nacos starter 生效（`No spring.config.import` / bean 冲突）、bcprov 嵌套 jar 验签失败而启不来；3.5.7 起配置统一为 `application.yml`，不再需要 bootstrap 参数。可行方式（不改仓库）：
 
 ```bash
 cd <single>
 ./gradlew --offline :run:bootJar          # 产出 target/run-<version>.jar
 java -Djarmode=tools -jar target/run-<version>.jar extract --destination <tmp>/single-extract
-java -Dspring.cloud.bootstrap.enabled=true \
-     -Dspring.cloud.nacos.config.enabled=false \
+java -Dspring.cloud.nacos.config.enabled=false \
      -Dspring.cloud.nacos.discovery.enabled=false \
      -cp "<tmp>/single-extract/run-<version>.jar;<tmp>/single-extract/lib/*" \
      io.github.taybct.single.RunApplication \

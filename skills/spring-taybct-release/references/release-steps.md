@@ -46,7 +46,7 @@
    - 所有 `pom.xml`：自身 `<version>`、`<parent><version>`、`<project.version>` 属性、根 pom 的 `spring-taybct-tools.version`。
    - `gradle.properties`：`taybct-project.version`、`taybct-project.spring-taybct-tools.version`（以及模板/项目版本属性）。
    - `NOTICE` 标题中的 `(vX.Y.Z)`。
-   - cloud：`build.sh`、`push.sh`、`docker-build-all.sh`、`docker-run-all.sh` 的 `VERSION`/`image_version`；`archetype.properties`；`bootstrap.yml`（或 `application.yml`）的 `application.version` 与 swagger `version`。
+   - cloud：`build.sh`、`push.sh`、`docker-build-all.sh`、`docker-run-all.sh` 的 `VERSION`/`image_version`；`archetype.properties`；`application.yml` 的 `application.version` 与 swagger `version`。
    - single：`archetype.properties`、`run` 模块 `application*.yml` 的版本。
    - **不动**：第三方依赖版本与 `THIRD-PARTY.txt` 中依赖自身版本。cloud / single 的依赖版本统一由 `spring-taybct-tools-dependencies` BOM 传递管理，根 pom 与 `gradle.properties` 只保留约 9 个插件/构建/框架版本属性；需要调整第三方版本时改 tools 的 BOM 声明，不要在 cloud / single 里加回 `<xxx.version>` 属性。
 3. 模块缺少 `pom.xml` 或 `build.gradle`（只有一套构建）→ **问用户**是否补齐；补齐后逐项对齐依赖与插件。

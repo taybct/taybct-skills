@@ -97,7 +97,7 @@ agent_created: true
 | `references/local-testing.md` | 环境探测、Nacos 导出、pgsql→sqlite、cloud/single/示例项目启动与关闭、前端处理 |
 | `references/archetype-and-central.md` | archetype 生成到示例验证、GPG 签名、Central 上传/等待 publish/上线核验 |
 | `references/releases-and-blog.md` | 发布日志模板（中英）、tag、三平台 Release API、博客发布日志规范 |
-| `references/troubleshooting.md` | 已知坑与排查（Nacos API 410、GitCode latest、bcprov、bootstrap、代理、pnpm 等） |
+| `references/troubleshooting.md` | 已知坑与排查（Nacos API 410、GitCode latest、bcprov、代理、pnpm 等） |
 
 ## 约束
 

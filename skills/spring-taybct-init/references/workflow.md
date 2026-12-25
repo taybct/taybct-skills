@@ -88,7 +88,7 @@ python taybct.py run --stop              # 停止由 run 启动的进程
 
 - 构建：有 `mvn` 时用 `mvn -B -DskipTests package`，否则用 `gradlew build -x test`；构建日志 `logs/run/build.log`。
 - cloud 默认模块与端口：`gateway` 9102、`auth` 9000、`module-system` 8101、`admin-websocket` 8003（`--modules` 可选 `admin-file` 8002、`admin-log` 8001、`admin-monitor` 8000、`module-lf` 8103、`module-scheduling` 8102、`module-online-doc` 8105 等）。
-- single 启动 `run` 模块（`taybct.py` 自动用 `java -Djarmode=tools` 解包并以平坦 classpath 启动，规避 `java -jar` 的 bootstrap / bcprov 验签问题），端口 9102。
+- single 启动 `run` 模块（`taybct.py` 自动用 `java -Djarmode=tools` 解包并以平坦 classpath 启动，规避 `java -jar` 的 bcprov 验签问题），端口 9102。
 - 日志 `logs/run/<模块>.log`；运行状态 `.taybct/run.json`；再次 `run` 会先停止上次由 `run` 启动的进程。
 - 入口：`http://localhost:9102/pureadmin/index.html`（备选 `/login`）；`run` 输出“全部模块已启动”且端口可访问即成功。
 - 端口重映射只影响中间件；后端网关端口固定 9102，`run` 会自动注入 `.taybct/ports.json` 中的 Nacos/Redis/MQ/ES/RustFS 端口参数。

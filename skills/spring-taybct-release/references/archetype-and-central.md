@@ -65,7 +65,7 @@ mvn -o -B archetype:generate -DarchetypeCatalog=local \
 
 检查与验证：
 
-1. 生成目录无残留 `${...}`；`gradle.properties`、`settings.gradle`、`pom.xml`、`bootstrap.yml`/`application.yml` 正确；`spec/` 三件套存在且内容与源仓库一致（`framework-spec.json` 中 `framework.scaffold` 与 `distribution.archetype` 对应生成项目类型）。
+1. 生成目录无残留 `${...}`；`gradle.properties`、`settings.gradle`、`pom.xml`、`application.yml` 正确；`spec/` 三件套存在且内容与源仓库一致（`framework-spec.json` 中 `framework.scaffold` 与 `distribution.archetype` 对应生成项目类型）。
 2. 示例项目 `./gradlew --offline :<module>:bootJar`（cloud 10 个模块；single `run` 模块）全部成功。
 3. 按 `local-testing.md` 启动后端 + 前端，交用户验证；用户确认后关闭服务。
 4. 模板里的 `ENC(...)` 属正常功能（SM4 加密连接）；示例项目本地跑通常需要命令行覆盖或配置解密器。

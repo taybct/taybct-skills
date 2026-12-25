@@ -47,7 +47,7 @@
 | 构建失败 | 查看 `logs/run/build.log` 末尾；常见为 JDK 版本不对、依赖下载失败（网络/代理）、内存不足。修复后重跑 `run` |
 | 端口 9102 被占用 | 若为上次 `run` 启动会自动停止；否则是其他进程，请用户释放，不要强杀未知进程 |
 | 模块启动失败 / 超时 | 查看 `logs/run/<模块>.log`；常见为 Nacos 不可达、Redis/PG 端口参数未注入（确认 `.taybct/ports.json` 存在）、数据库未初始化（先跑 `init`）、内存不足 |
-| single 启动报 bootstrap / bcprov 相关错误 | 使用 `python taybct.py run`（内部已用 `jarmode=tools` 解包 + 平坦 classpath 启动），不要直接 `java -jar` |
+| single 启动报 bcprov 验签相关错误 | 使用 `python taybct.py run`（内部已用 `jarmode=tools` 解包 + 平坦 classpath 启动），不要直接 `java -jar` |
 | 想只启动部分模块 | `python taybct.py run --modules gateway,auth,module-system,admin-websocket`（按需选择，注意模块依赖） |
 
 ## 5. 前端
