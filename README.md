@@ -11,7 +11,7 @@ taybct 的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能
 |------|------|--------------|------|
 | [license-compliance](./skills/license-compliance/SKILL.md) | 开源许可证与版权合规审计、修复（LICENSE / NOTICE / 源码文件头 / 复制代码归属 / THIRD-PARTY / 打包产物许可） | 检查或修复项目的 LICENSE、版权声明、Apache 2.0 规范、NOTICE、THIRD-PARTY 清单、版权链接与开发者邮箱统一（口语里说的“版本问题”也算） | `skills/license-compliance/` |
 | [spring-boot-maven-archetype](./skills/spring-boot-maven-archetype/SKILL.md) | 通过 Maven Archetype 脚手架创建可运行的 Spring Boot 工程 | 新建 Spring Boot 项目 / 生成工程骨架 / `mvn archetype:generate` / 指定 groupId、包名、Java 与 Spring Boot 版本 | `skills/spring-boot-maven-archetype/` |
-| [spring-taybct-init](./skills/spring-taybct-init/SKILL.md) | spring-taybct 项目初始化与本地启动闭环：按需安装 Docker、JDK 21、Python、Git、Maven、Node；选择 cloud（微服务）/ single（单体）与源码来源（Gitee 克隆保留更新源 / Maven archetype 生成）；接入本地前端文件夹；执行 init → run → verify | 初始化 taybct 项目 / 本地启动 cloud 或 single / 从零安装 Docker 与 Java 环境 / 用 archetype 生成 taybct 项目 / 启动前端并跑通 verify | `skills/spring-taybct-init/` |
+| [spring-taybct-init](./skills/spring-taybct-init/SKILL.md) | spring-taybct 项目初始化与本地启动闭环：按需安装 Docker、JDK 21、Python、Git、Maven、Node；选择 cloud（微服务）/ single（单体）、源码来源（Gitee 克隆保留更新源 / Maven archetype 生成）与框架版本（默认最新，可选历史版本如 3.5.5）；接入本地前端文件夹；执行 init → run → verify | 初始化 taybct 项目 / 本地启动 cloud 或 single / 从零安装 Docker 与 Java 环境 / 用 archetype 生成 taybct 项目 / 用指定版本初始化 / 启动前端并跑通 verify | `skills/spring-taybct-init/` |
 | [spring-taybct-release](./skills/spring-taybct-release/SKILL.md) | taybct 框架版本发布（tools → cloud / single）：先问发布模式——仅本地测试（版本同步、本地安装、archetype 与示例验证，不推远端/不上 Central/不写日志）或正式发线上（Maven 中央仓库上传与校验、archetype 发布、tag 与多平台 Release、博客发布日志） | 发版 / 本地发布 / 本地测试 / 升版本号 / 发布到 Maven 中央仓库 / 打 tag 与写 Release 发布日志 / 更新博客发布日志 | `skills/spring-taybct-release/` |
 
 > 每个技能目录下的 `SKILL.md` 是唯一入口：YAML front matter 中的 `name` 与 `description` 决定技能的加载与触发；`references/` 按需读取，`scripts/` 为可执行脚本，`assets/` 为模板资源。
@@ -50,7 +50,8 @@ taybct-skills/
     │   ├── scripts/
     │   │   ├── check_env.py        # 只读环境探测（Docker/JDK 21/Python/Git/Maven/Node/前端）
     │   │   ├── install_env.py      # 按系统安装缺失组件（默认只打印计划）
-    │   │   ├── create_project.py   # 按注册表 git 克隆或 Maven archetype 生成项目
+    │   │   ├── create_project.py   # 按注册表 git 克隆或 Maven archetype 生成项目（支持 --framework-version）
+    │   │   ├── list_versions.py    # 列出可选框架版本（git tag / archetype 版本）
     │   │   └── frontend_info.py    # 探测本地前端文件夹（包管理器/端口/代理/Node 版本）
     │   └── references/
     │       ├── projects.json       # 项目注册表（cloud/single，后续项目在此追加）

@@ -6,29 +6,44 @@
 
 | 对比项 | `git` 克隆（更新源） | `archetype` 生成（更干净） |
 |---|---|---|
-| 来源 | 注册表 `git.url`（如 `https://gitee.com/taybct/spring-taybct-cloud.git`，分支 `main`） | Maven Central 最新 `io.github.taybct:spring-taybct-<id>-archetype` |
+| 来源 | 注册表 `git.url`（如 `https://gitee.com/taybct/spring-taybct-cloud.git`，默认分支 `main`；指定版本时取对应 tag） | Maven Central 的 `io.github.taybct:spring-taybct-<id>-archetype`（默认最新；指定版本用对应版本） |
+| 框架版本 | 默认最新分支（`main`）；可选历史版本 → 检出对应 tag（`--framework-version 3.5.5`，detached HEAD） | 默认最新 archetype；可选历史版本 → 用该版本 archetype 生成（`--framework-version 3.5.5`） |
 | 目录内容 | 完整框架脚手架 + `.git` 历史 + 示例/历史文件 | 只包含生成项目所需文件，无框架 git 历史 |
-| 后续升级 | 项目根 `git fetch origin && git pull`，解决冲突后重跑 `init` / `run` / `verify` | 无自动更新源；用新版本 archetype 生成新项目，按 `spec/changelog.json` 迁移业务代码 |
+| 后续升级 | 默认分支：项目根 `git fetch origin && git pull`；tag 检出：`git fetch origin --tags && git checkout <新版本 tag>`（或自建分支），再重跑 `init` / `run` / `verify` | 无自动更新源；用新版本 archetype 生成新项目，按 `spec/changelog.json` 迁移业务代码 |
 | 依赖 | Git（必需）；Maven 可选（无 `mvn` 时用 `gradlew`） | Maven + 网络（Maven Central） |
-| 适用 | 希望跟随框架更新、或想 Fork 后长期维护 | 想要干净的初始工程、自己管理版本历史（可自行 `git init`） |
+| 适用 | 希望跟随框架更新、或想 Fork 后长期维护；需要复现某个历史版本 | 想要干净的初始工程、自己管理版本历史（可自行 `git init`）；需要复现某个历史版本 |
+
+> 先运行 `python <skill>/scripts/list_versions.py --project <cloud|single> --json` 查看两个来源各自可选的稳定版本（`sources.git.tags` 为远端 tag，`sources.archetype.versions` 为 Maven Central archetype 版本）；默认最新（`latest`），把最新与若干历史版本展示给用户选择，用户指定如 `3.5.5` 时创建命令带 `--framework-version 3.5.5`。
+> 注意：不同来源可选版本并不完全相同（例如 git 发版镜像是按次打 tag，历史 tag 可能缺失；archetype 版本来自 Maven Central）。若所选来源没有该版本，`list_versions.py`/`create_project.py` 会列出可用版本并报错，应让用户改选或换来源，不要静默回退最新。
 
 > 注意：`init` / `run` / `verify` 由项目根目录的 `taybct.py` 提供。若拉取/生成的版本缺少 `taybct.py` 或 `spec/framework-spec.json`（`create_project.py --json` 的 `ready=false`），说明该发布版本尚未包含本地开发 CLI，应换用包含它的框架版本，不能跳过或伪造。
 
 ## 2. 创建项目
 
 ```bash
-# Gitee 克隆
+# 列出可选框架版本（默认最新；用户可改选历史版本如 3.5.5）
+python <skill>/scripts/list_versions.py --project cloud --json
+
+# Gitee 克隆（默认最新分支，保留更新源）
 python <skill>/scripts/create_project.py --project cloud --mode git --dir D:/dev/projects/my-cloud --json
 
-# Maven archetype 生成
+# Gitee 克隆指定框架版本（检出该版本 tag）
+python <skill>/scripts/create_project.py --project cloud --mode git --dir D:/dev/projects/my-cloud \
+  --framework-version 3.5.5 --json
+
+# Maven archetype 生成（默认最新 archetype 版本）
 python <skill>/scripts/create_project.py --project single --mode archetype --dir D:/dev/projects/my-single \
   --group-id com.example --artifact-id my-single --version 1.0.0 --package com.example --json
+
+# Maven archetype 指定框架版本（用该版本 archetype 生成）
+python <skill>/scripts/create_project.py --project single --mode archetype --dir D:/dev/projects/my-single \
+  --framework-version 3.5.5 --group-id com.example --artifact-id my-single --version 1.0.0 --package com.example --json
 ```
 
 - 目标目录必须不存在或为空；脚本不会覆盖非空目录。
-- archetype 模式：`--dir` 的目录名必须等于 `artifactId`（未指定 `--artifact-id` 时默认取目录名）；默认 `groupId=com.example`、`version=1.0.0`、`package=groupId`；archetype 版本默认从注册表 `metadataUrl` 解析 `<release>`，失败时回退 `fallbackVersion`（可用 `--archetype-version` 指定）。
-- git 模式：默认分支取注册表（`main`），`--branch` 可覆盖；克隆后 `origin` 即框架仓库，作为更新源。
-- 创建后检查 JSON：`ready`、`framework_version`、`warnings`；`ready=true` 才能继续。
+- archetype 模式：`--dir` 的目录名必须等于 `artifactId`（未指定 `--artifact-id` 时默认取目录名）；默认 `groupId=com.example`、`version=1.0.0`、`package=groupId`。archetype 版本：`--framework-version`（或兼容参数 `--archetype-version`）省略/`latest` 时从注册表 `metadataUrl` 解析 `<release>`，失败时回退 `fallbackVersion`；指定历史版本时先校验该版本在 Maven Central 上存在（校验失败会列出可选版本），元数据不可达时给出警告并直接尝试。
+- git 模式：默认分支取注册表（`main`），`--branch` 可覆盖；`--framework-version <版本>` 则先校验远端存在该 tag，再 `git clone --branch <tag>` 检出（detached HEAD，`origin` 仍是框架仓库更新源）；`--branch` 与 `--framework-version` 互斥。`--framework-version` 与 `--branch` 均省略即最新分支。
+- 创建后检查 JSON：`ready`、`framework_version`、`checked_out`/`detached_head`（git 模式）、`archetype_version`（archetype 模式）、`warnings`；`ready=true` 才能继续。
 
 ## 3. init 执行顺序（`python taybct.py init`）
 
@@ -125,7 +140,7 @@ python taybct.py verify
 
 ## 8. 更新源与框架升级
 
-### git 克隆项目
+### git 克隆项目（默认分支）
 
 ```bash
 cd <项目目录>
@@ -133,6 +148,20 @@ git status                       # 确认工作区干净或先提交业务改动
 git fetch origin
 git pull                         # 或 git merge origin/main，解决冲突
 python taybct.py init            # 幂等；已轮换密钥不会重置密码，补齐新版本中间件/配置
+python taybct.py run
+python taybct.py verify
+```
+
+### git 克隆项目（按指定 tag 检出，detached HEAD）
+
+创建时指定了 `--framework-version`（如 `3.5.5`）的项目处于 detached HEAD；`origin` 仍指向框架仓库：
+
+```bash
+cd <项目目录>
+git status                       # 有业务改动先提交或建分支保留
+git fetch origin --tags
+git checkout <新版本 tag>         # 或 git checkout -b my-branch <tag> 后合并业务改动
+python taybct.py init
 python taybct.py run
 python taybct.py verify
 ```
@@ -151,9 +180,12 @@ python <skill>/scripts/check_env.py --project cloud --mode git --frontend <dir> 
 python <skill>/scripts/install_env.py --component java,docker --dry-run
 python <skill>/scripts/install_env.py --component java,docker --yes
 
-# 创建
+# 创建（省略 --framework-version 为最新版本）
+python <skill>/scripts/list_versions.py --project cloud --json
 python <skill>/scripts/create_project.py --project cloud --mode git --dir <target> --json
+python <skill>/scripts/create_project.py --project cloud --mode git --dir <target> --framework-version 3.5.5 --json
 python <skill>/scripts/create_project.py --project single --mode archetype --dir <target> --json
+python <skill>/scripts/create_project.py --project single --mode archetype --dir <target> --framework-version 3.5.5 --json
 
 # 初始化 / 启动 / 校验
 cd <target>

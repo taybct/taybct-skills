@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """按项目注册表创建 spring-taybct 项目：Gitee 克隆（保留更新源）或 Maven archetype 生成。
 
+支持指定框架版本（--framework-version，如 3.5.5；省略或 latest 使用最新版本）：
+  - git 模式：以该版本的 tag 克隆（detached HEAD）；
+  - archetype 模式：使用该版本的 Maven archetype 生成。
+
 用法:
   python create_project.py --project cloud --mode git --dir D:/dev/projects/my-cloud
+  python create_project.py --project cloud --mode git --dir D:/dev/projects/my-cloud --framework-version 3.5.5
   python create_project.py --project single --mode archetype --dir D:/dev/projects/my-single \
       --group-id com.example --artifact-id my-single --version 1.0.0 --package com.example
-  python create_project.py --project cloud --mode git --dir ... --json
+  python create_project.py --project single --mode archetype --dir D:/dev/projects/my-single \
+      --framework-version 3.5.5 --json
 """
 import argparse
 import json
@@ -19,6 +25,53 @@ from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 REGISTRY_PATH = SKILL_DIR / "references" / "projects.json"
+STABLE_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
+
+
+def version_key(version):
+    return tuple(int(part) for part in version.split("."))
+
+
+def fetch_git_tags(url, timeout=60):
+    git = shutil.which("git")
+    if not git:
+        raise RuntimeError("未找到 git：请先安装 Git（python scripts/install_env.py --component git --yes）")
+    rc, out = run_capture([git, "ls-remote", "--tags", url], timeout=timeout)
+    if rc != 0:
+        raise RuntimeError("获取 git 标签失败（exit=%s）：%s" % (rc, tail_lines(out, 5)))
+    tags = set()
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 2:
+            continue
+        ref = parts[1].strip()
+        if not ref.startswith("refs/tags/"):
+            continue
+        name = ref[len("refs/tags/"):]
+        if name.endswith("^{}"):
+            name = name[:-3]
+        if STABLE_VERSION_RE.match(name):
+            tags.add(name)
+    return sorted(tags, key=version_key, reverse=True)
+
+
+def fetch_archetype_versions(project, timeout=20):
+    arch = project.get("archetype", {})
+    metadata_url = arch.get("metadataUrl")
+    if not metadata_url:
+        raise RuntimeError("注册表中缺少 archetype.metadataUrl")
+    req = urllib.request.Request(metadata_url, headers={"User-Agent": "spring-taybct-init/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        xml_text = resp.read().decode("utf-8", errors="replace")
+    root = ET.fromstring(xml_text)
+    release = (root.findtext(".//versioning/release") or "").strip()
+    latest = (root.findtext(".//versioning/latest") or "").strip()
+    versions = [
+        x.text.strip() for x in root.findall(".//versioning/versions/version")
+        if x.text and STABLE_VERSION_RE.match(x.text.strip())
+    ]
+    versions = sorted(set(versions), key=version_key, reverse=True)
+    return versions, (release or latest)
 
 
 def load_projects():
@@ -50,31 +103,39 @@ def tail_lines(text, count=40):
     return "\n".join((text or "").strip().splitlines()[-count:])
 
 
-def resolve_archetype_version(project, override):
-    if override:
-        return override, "指定版本", []
+def resolve_archetype_version(project, requested, warnings):
     arch = project.get("archetype", {})
-    metadata_url = arch.get("metadataUrl")
     fallback = arch.get("fallbackVersion")
-    if metadata_url:
+    if requested and requested != "latest":
+        versions = []
         try:
-            req = urllib.request.Request(metadata_url, headers={"User-Agent": "spring-taybct-init/1.0"})
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                xml_text = resp.read().decode("utf-8", errors="replace")
-            root = ET.fromstring(xml_text)
-            release = root.findtext(".//versioning/release")
-            latest = root.findtext(".//versioning/latest")
-            versions = [x.text.strip() for x in root.findall(".//versioning/versions/version") if x.text]
-            version = (release or latest or (versions[-1] if versions else "")).strip()
-            if version:
-                return version, "Maven Central 最新版本", []
+            versions, _ = fetch_archetype_versions(project)
         except Exception as exc:
-            if fallback:
-                return fallback, "回退版本", ["获取 Maven Central 版本失败（%s），使用注册表回退版本 %s" % (exc, fallback)]
-            raise RuntimeError("无法获取 archetype 版本（%s），请用 --archetype-version 指定" % exc)
+            warnings.append(
+                "未能从 Maven Central 校验 archetype 版本 %s（%s），将直接尝试使用该版本" % (requested, exc)
+            )
+            return requested, "用户指定版本（未校验）"
+        if versions and requested not in versions:
+            raise RuntimeError(
+                "Maven Central 上 %s 没有版本 %s；可选版本（最新在前）: %s"
+                % (arch.get("artifactId", ""), requested, ", ".join(versions[:15]))
+            )
+        return requested, "用户指定版本"
+    try:
+        versions, latest = fetch_archetype_versions(project)
+        version = latest or (versions[0] if versions else "")
+        if version:
+            return version, "Maven Central 最新版本"
+    except Exception as exc:
+        if fallback:
+            warnings.append("获取 Maven Central 版本失败（%s），使用注册表回退版本 %s" % (exc, fallback))
+            return fallback, "回退版本"
+        raise RuntimeError(
+            "无法获取 archetype 版本（%s），请用 --framework-version（或 --archetype-version）指定" % exc
+        )
     if fallback:
-        return fallback, "注册表回退版本", []
-    raise RuntimeError("注册表中缺少 archetype.metadataUrl / fallbackVersion，请用 --archetype-version 指定")
+        return fallback, "注册表回退版本"
+    raise RuntimeError("注册表中缺少 archetype.metadataUrl / fallbackVersion，请用 --framework-version 指定")
 
 
 def project_readiness(target):
@@ -98,35 +159,70 @@ def project_readiness(target):
     return missing, version
 
 
-def create_git(project, target, branch_override, warnings):
+def create_git(project, target, branch_override, framework_version, warnings):
     git_cfg = project.get("git", {})
     url = git_cfg.get("url")
     branch = branch_override or git_cfg.get("branch") or ""
+    requested = (framework_version or "").strip()
+    if requested == "latest":
+        requested = ""
+    if branch_override and requested:
+        raise RuntimeError(
+            "git 模式不能同时指定 --branch（%s）与 --framework-version（%s）：请二选一" % (branch_override, requested)
+        )
     if not url:
         raise RuntimeError("注册表中项目 %s 缺少 git.url" % project.get("id"))
     git = shutil.which("git")
     if not git:
         raise RuntimeError("未找到 git：请先安装 Git（python scripts/install_env.py --component git --yes）")
+    if requested:
+        tags = fetch_git_tags(url)
+        if requested not in tags:
+            raise RuntimeError(
+                "git 仓库 %s 没有 tag %s；可选版本（最新在前）: %s"
+                % (url, requested, ", ".join(tags[:15]) or "（无稳定版本 tag）")
+            )
     if target.exists():
         if target.is_dir() and not any(target.iterdir()):
             pass
         else:
             raise RuntimeError("目标目录已存在且非空: %s（请换一个不存在的目录）" % target)
     target.parent.mkdir(parents=True, exist_ok=True)
+    ref = requested or branch
     cmd = [git, "clone"]
-    if branch:
-        cmd += ["--branch", branch]
+    if ref:
+        cmd += ["--branch", ref]
     cmd += [url, str(target)]
     rc, out = run_capture(cmd, timeout=1800)
     if rc != 0:
         raise RuntimeError("git clone 失败（exit=%s）：\n%s" % (rc, tail_lines(out)))
-    return {
+    result = {
         "source": "git",
         "repo_url": url,
         "branch": branch or "默认分支",
         "update_source": True,
         "update_note": git_cfg.get("updateNote", "后续可在项目根执行 git pull 更新框架代码。"),
     }
+    if requested:
+        _, tag_out = run_capture([git, "-C", str(target), "describe", "--tags", "--exact-match", "HEAD"], timeout=30)
+        checked_tag = (tag_out or "").strip() or requested
+        result.update({
+            "framework_version_requested": requested,
+            "checked_out": "tag %s" % checked_tag,
+            "detached_head": True,
+            "update_note": (
+                "当前检出 tag %s（detached HEAD，origin 仍指向框架仓库，可保留更新源）；"
+                "后续升级：git fetch origin --tags && git checkout <新版本 tag>（或 git checkout -b <分支> 自建分支后再合并业务改动），"
+                "然后重跑 init / run / verify。" % checked_tag
+            ),
+        })
+    else:
+        result.update({
+            "framework_version_requested": "latest",
+            "checked_out": "branch %s" % (branch or "默认分支"),
+            "detached_head": False,
+        })
+    return result
 
 
 def create_archetype(project, args, target, warnings):
@@ -151,8 +247,15 @@ def create_archetype(project, args, target, warnings):
         else:
             raise RuntimeError("目标目录已存在且非空: %s（请换一个不存在的目录）" % target)
 
-    version, version_source, version_warnings = resolve_archetype_version(project, args.archetype_version)
-    warnings.extend(version_warnings)
+    requested = args.framework_version if args.framework_version and args.framework_version != "latest" else ""
+    legacy = args.archetype_version or ""
+    if requested and legacy and requested != legacy:
+        raise RuntimeError(
+            "--framework-version（%s）与 --archetype-version（%s）冲突：请只保留一个（推荐 --framework-version）"
+            % (requested, legacy)
+        )
+    requested = requested or legacy
+    version, version_source = resolve_archetype_version(project, requested, warnings)
     gid = args.group_id or "com.example"
     project_version = args.version or "1.0.0"
     package = args.package or gid
@@ -181,6 +284,7 @@ def create_archetype(project, args, target, warnings):
         "archetype": "%s:%s:%s" % (group_id, artifact_id, version),
         "archetype_version": version,
         "archetype_version_source": version_source,
+        "framework_version_requested": requested or "latest",
         "group_id": gid,
         "artifact_id": artifact,
         "project_version": project_version,
@@ -195,12 +299,13 @@ def main(argv=None):
     parser.add_argument("--project", required=True, help="项目类型 id（见 references/projects.json，如 cloud / single）")
     parser.add_argument("--mode", required=True, choices=("git", "archetype"), help="创建方式")
     parser.add_argument("--dir", required=True, help="目标项目目录（必须不存在或为空）")
-    parser.add_argument("--branch", help="git 模式分支（默认取注册表）")
+    parser.add_argument("--branch", help="git 模式分支（默认取注册表；与 --framework-version 互斥）")
+    parser.add_argument("--framework-version", help="框架版本（如 3.5.5）；git 模式按该版本 tag 克隆，archetype 模式用该版本 archetype；省略或 latest 为最新")
     parser.add_argument("--group-id", help="archetype 模式 groupId（默认 com.example）")
     parser.add_argument("--artifact-id", help="archetype 模式 artifactId（默认取目标目录名）")
     parser.add_argument("--version", help="archetype 模式项目版本（默认 1.0.0）")
     parser.add_argument("--package", help="archetype 模式基础包名（默认同 groupId）")
-    parser.add_argument("--archetype-version", help="指定 archetype 版本（默认解析 Maven Central 最新版本）")
+    parser.add_argument("--archetype-version", help="兼容旧参数：指定 archetype 版本（等价于 archetype 模式 --framework-version）")
     parser.add_argument("--archetype-catalog", help="传递给 Maven 的 archetypeCatalog（如 local，测试/离线用）")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args(argv)
@@ -213,10 +318,19 @@ def main(argv=None):
         target = Path(args.dir).expanduser().resolve()
         warnings = []
         if args.mode == "git":
-            source = create_git(project, target, args.branch, warnings)
+            source = create_git(project, target, args.branch, args.framework_version, warnings)
         else:
             source = create_archetype(project, args, target, warnings)
-        missing, framework_version = project_readiness(target)
+        missing, detected_version = project_readiness(target)
+        spec_version = detected_version if (target / "spec" / "framework-spec.json").is_file() else ""
+        if spec_version:
+            framework_version = spec_version
+        elif source.get("archetype_version"):
+            framework_version = source["archetype_version"]
+        elif source.get("framework_version_requested") not in (None, "", "latest"):
+            framework_version = source["framework_version_requested"]
+        else:
+            framework_version = detected_version
         ready = not missing
         if missing:
             warnings.append(
@@ -249,7 +363,11 @@ def main(argv=None):
         print("  类型: %s" % result["project_name"])
         print("  方式: %s" % ("git 克隆（保留更新源）" if args.mode == "git" else "Maven archetype 生成"))
         if args.mode == "git":
-            print("  仓库: %s（分支 %s）" % (result["repo_url"], result["branch"]))
+            print("  仓库: %s" % result["repo_url"])
+            if result.get("detached_head"):
+                print("  检出: %s（detached HEAD，非分支）" % result.get("checked_out", ""))
+            else:
+                print("  分支: %s" % result["branch"])
             print("  更新: %s" % result["update_note"])
         else:
             print("  archetype: %s（%s）" % (result["archetype"], result["archetype_version_source"]))

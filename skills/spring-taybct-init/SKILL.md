@@ -1,6 +1,6 @@
 ---
 name: spring-taybct-init
-description: 初始化 spring-taybct 项目并完成本地开发闭环（init → run → verify）：检查并按需安装 Docker、JDK 21、Python、Git、Maven、Node 等环境；让用户选择项目类型（当前 cloud 微服务 / single 单体，后续可扩展）、源码来源（Gitee 克隆保留更新源，或 Maven archetype 生成更干净的项目）以及本地前端项目文件夹；然后执行 init、run、verify 并启动前端交用户验证。当用户说“初始化 taybct 项目”“本地启动 cloud/single”“用 spring-taybct-init”“从零搭 taybct 环境并跑起来”“帮我装 Docker/Java 再初始化项目”时使用。不适用于普通 Spring Boot 脚手架（用 spring-boot-maven-archetype）、taybct 发版（用 spring-taybct-release）或许可证合规（用 license-compliance）。
+description: 初始化 spring-taybct 项目并完成本地开发闭环（init → run → verify）：检查并按需安装 Docker、JDK 21、Python、Git、Maven、Node 等环境；让用户选择项目类型（当前 cloud 微服务 / single 单体，后续可扩展）、源码来源（Gitee 克隆保留更新源，或 Maven archetype 生成更干净的项目）、框架版本（默认最新，可选历史版本如 3.5.5：git 模式检出对应 tag，archetype 模式使用对应版本 archetype）以及本地前端项目文件夹；然后执行 init、run、verify 并启动前端交用户验证。当用户说“初始化 taybct 项目”“本地启动 cloud/single”“用 spring-taybct-init”“从零搭 taybct 环境并跑起来”“帮我装 Docker/Java 再初始化项目”“用 3.5.5 版本初始化”时使用。不适用于普通 Spring Boot 脚手架（用 spring-boot-maven-archetype）、taybct 发版（用 spring-taybct-release）或许可证合规（用 license-compliance）。
 agent_created: true
 ---
 
@@ -17,7 +17,7 @@ agent_created: true
 
 ## 红线（优先级高于流程效率）
 
-1. **先问后做**：项目类型、源码来源、目标目录、前端文件夹、可选中间件必须由用户选择；不得替用户猜路径或覆盖已有目录。
+1. **先问后做**：项目类型、源码来源、框架版本、目标目录、前端文件夹、可选中间件必须由用户选择；不得替用户猜路径或覆盖已有目录。
 2. **安装系统环境前必须征得用户同意**：先用 `install_env.py --dry-run` 展示将执行的命令，用户同意后才加 `--yes`；不得静默安装、不得卸载/覆盖用户已有环境。
 3. **不自动提交/推送**：创建或初始化后的项目代码、`git init`、提交与推送均由用户决定。
 4. **密钥与密码如实告知**：首次 `init` 默认自动轮换公开默认证书/密钥，并把 `sys_user` 全部用户密码重置为 `123456`（可用 `--default-password` 修改）；不得擅自使用 `--keep-keys`（仅用户明确要求本机调试时可用，并告知 `verify` 会 WARN）。交付时必须提醒首次登录后修改密码。
@@ -30,11 +30,19 @@ agent_created: true
 先读 `references/projects.json`，再依次确认（用户已明确给出的值直接采用）：
 
 1. **项目类型**：列出注册表中全部项目（当前 `cloud（微服务）`、`single（单体）`）。每个项目的说明、必需/可选中间件见注册表。
-2. **源码来源**：
+2. **源码来源与框架版本**：
    | 选项 | 特点 | 后续升级 |
    |---|---|---|
    | `git 克隆（带更新源）` | 从注册表 `git.url` 克隆到本地，保留 `.git` 与框架历史；文件较多 | 在项目根 `git fetch origin && git pull` 合并框架更新 |
-   | `Maven archetype 生成（更干净）` | 用 Maven Central 最新 archetype 生成新项目，无框架 git 历史；需要 Maven 与网络 | 无自动更新源；升级时用新版 archetype 生成新项目并迁移业务代码（参考 `spec/changelog.json`） |
+   | `Maven archetype 生成（更干净）` | 用 Maven Central 上对应版本的 archetype 生成新项目，无框架 git 历史；需要 Maven 与网络 | 无自动更新源；升级时用新版 archetype 生成新项目并迁移业务代码（参考 `spec/changelog.json`） |
+
+   选定源码来源后，再确认**框架版本**（默认最新，允许选历史版本）：
+   - 运行 `python <skill>/scripts/list_versions.py --project <项目> --json` 获取该来源的可选版本（`git` 为远端仓库的稳定版本 tag，`archetype` 为 Maven Central 上的 archetype 版本），把最新版与最近几个历史版本展示给用户选择（如默认 `3.5.6`，可选 `3.5.5`）。
+   - 用户未指定 → 使用最新版本（`--framework-version latest` 或省略）；用户指定历史版本（如 `3.5.5`）→ 创建时传 `--framework-version 3.5.5`：
+     - `git` 模式：按该版本的 tag 克隆（`git clone --branch <版本>`，处于 detached HEAD；`origin` 仍指向框架仓库，可作为更新源）；
+     - `archetype` 模式：用该版本的 archetype 生成（`io.github.taybct:<artifactId>:<版本>`）。
+   - 若所选来源没有该版本（`list_versions.py` 中看不到该 tag/版本），如实告知用户可选版本并请其改选；不要静默回退到最新。老版本项目若缺 `taybct.py` / `spec/framework-spec.json`（`ready=false`），也如实说明并请用户换一个包含本地开发 CLI 的版本。
+
    然后确认**目标目录**（必须不存在或为空）。选 archetype 时再确认 `groupId`（默认 `com.example`）、`artifactId`（默认取目录名）、`version`（默认 `1.0.0`）、`package`（默认同 groupId）。
 3. **前端项目**：
    - `已有本地前端文件夹`：请用户给出绝对路径。已知模板仓库 `https://gitee.com/taybct/gx-web-monorepo-template.git` **目前私有、不可直接拉取**，后续以其他形式提供，因此当前只支持本地文件夹。
@@ -74,12 +82,23 @@ agent_created: true
 ## 阶段 2：创建项目
 
 ```bash
-# Gitee 克隆（保留更新源）
+# 列出可选框架版本（先让用户选择；默认最新）
+python <skill>/scripts/list_versions.py --project cloud --json
+
+# Gitee 克隆（保留更新源；默认最新版本分支）
 python <skill>/scripts/create_project.py --project cloud --mode git --dir <目标目录> --json
 
-# Maven archetype 生成（更干净）
+# Gitee 克隆指定框架版本（检出该版本 tag，如 3.5.5）
+python <skill>/scripts/create_project.py --project cloud --mode git --dir <目标目录> \
+  --framework-version 3.5.5 --json
+
+# Maven archetype 生成（更干净；默认最新 archetype 版本）
 python <skill>/scripts/create_project.py --project single --mode archetype --dir <目标目录> \
   --group-id com.example --artifact-id <目录名> --version 1.0.0 --package com.example --json
+
+# Maven archetype 指定框架版本（使用该版本的 archetype）
+python <skill>/scripts/create_project.py --project single --mode archetype --dir <目标目录> \
+  --framework-version 3.5.5 --group-id com.example --artifact-id <目录名> --version 1.0.0 --package com.example --json
 ```
 
 - 看 JSON 的 `ready` 与 `warnings`：
@@ -138,13 +157,13 @@ python taybct.py verify
 
 向用户给出：
 
-- 项目目录、项目类型（cloud/single）、来源方式（git 给出更新命令；archetype 说明无更新源及升级方式）、框架版本。
+- 项目目录、项目类型（cloud/single）、来源方式（git 给出更新命令；archetype 说明无更新源及升级方式）、框架版本（`git` 若按 tag 检出，说明处于 detached HEAD 及升级方式）。
 - 中间件入口与端口（如 `.taybct/ports.json` 有重映射，列出实际端口；Nacos 控制台 `nacos/nacos`，PostgreSQL `postgres/password` 等以 init 输出为准）。
 - 默认账号密码提示：`sys_user` 全部用户密码已重置为 `123456`（或用户指定密码），首次登录后请修改。
 - 后端入口（默认 `http://localhost:9102/pureadmin/index.html`）、前端地址（如有）。
 - `verify` 实际结果（如 `6/6 通过`）。
 - 停止方式：`python taybct.py run --stop`；停止前端后台进程；如用户要求停止中间件：`docker compose -p taybct-<cloud|single> down`（不要擅自停止）。
-- 后续升级：git 模式在项目根 `git fetch origin && git pull`，然后重跑 `python taybct.py init`（幂等）、`run`、`verify`；archetype 模式用新版 archetype 生成新项目并按 `spec/changelog.json` 迁移。
+- 后续升级：git 模式默认分支在项目根 `git fetch origin && git pull`；若创建时选了历史版本（detached HEAD tag），升级用 `git fetch origin --tags && git checkout <新版本 tag>`（或先 `git checkout -b <分支>` 再合并），然后重跑 `python taybct.py init`（幂等）、`run`、`verify`；archetype 模式用新版 archetype 生成新项目并按 `spec/changelog.json` 迁移。
 
 ## 新增待补充项目
 
@@ -175,7 +194,8 @@ python taybct.py verify
 | `references/troubleshooting.md` | 环境、镜像、端口、密钥、构建、前端、verify 常见问题 |
 | `scripts/check_env.py` | 只读环境探测（`--project --mode --frontend --json`） |
 | `scripts/install_env.py` | 按系统安装缺失组件（默认打印计划，`--yes` 才执行） |
-| `scripts/create_project.py` | 按注册表 git 克隆或 archetype 生成项目 |
+| `scripts/create_project.py` | 按注册表 git 克隆或 archetype 生成项目（`--framework-version` 指定框架版本） |
+| `scripts/list_versions.py` | 只读列出可选框架版本（git tag / archetype 版本） |
 | `scripts/frontend_info.py` | 只读探测前端文件夹（包管理器、命令、端口、代理、Node 版本） |
 
 ## 约束

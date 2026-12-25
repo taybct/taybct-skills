@@ -18,7 +18,10 @@
 | 现象 | 原因 / 处理 |
 |---|---|
 | `git clone` 失败 | 检查网络/代理与仓库地址；确认 Git 已安装；目标目录不能非空 |
-| `mvn archetype:generate` 失败 | 看末尾错误：常见为网络/Maven Central 不可达、`archetypeVersion` 不存在、`--dir` 目录名与 `artifactId` 不一致、目标目录非空。可加 `--archetype-version` 指定版本；内网/离线需本地 Maven 仓库已有对应 archetype |
+| 指定的 `--framework-version` 报「没有 tag/版本」 | 该来源没有该版本（如发版镜像缺历史 tag）。先用 `python scripts/list_versions.py --project <id>` 查看可用版本，让用户改选或换源码来源；不要静默回退最新 |
+| git 模式同时传了 `--branch` 与 `--framework-version` | 二者互斥：默认分支升级用 `--branch`，锁定框架版本用 `--framework-version`，去掉其中一个 |
+| 指定版本克隆后 `git status` 显示 detached HEAD | 正常：`git clone --branch <tag>` 会检出 tag 提交。`origin` 仍是框架仓库；升级用 `git fetch origin --tags && git checkout <新版本 tag>`，或先 `git checkout -b <分支>` 再合并业务改动 |
+| `mvn archetype:generate` 失败 | 看末尾错误：常见为网络/Maven Central 不可达、`archetypeVersion` 不存在、`--dir` 目录名与 `artifactId` 不一致、目标目录非空。用 `--framework-version`（或 `--archetype-version`）指定版本；内网/离线需本地 Maven 仓库已有对应 archetype |
 | 生成后 `ready=false`（缺 `taybct.py` / `spec/framework-spec.json`） | 当前拉取/生成的发布版本尚未包含本地开发 CLI。换用包含 `taybct.py` 与 `spec/` 的框架版本/来源；不要伪造 CLI 或跳过 init |
 | archetype 生成目录没有 `.git` | 正常：archetype 模式更干净、无框架历史；如需版本管理自行 `git init` 并提交（先征得用户同意） |
 | 目标目录已存在且非空 | 脚本拒绝覆盖；请用户换新目录，不要删除用户文件 |
