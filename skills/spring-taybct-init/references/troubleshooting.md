@@ -25,12 +25,17 @@
 | 生成后 `ready=false`（缺 `taybct.py` / `spec/framework-spec.json`） | 当前拉取/生成的发布版本尚未包含本地开发 CLI。换用包含 `taybct.py` 与 `spec/` 的框架版本/来源；不要伪造 CLI 或跳过 init |
 | archetype 生成目录没有 `.git` | 正常：archetype 模式更干净、无框架历史；如需版本管理自行 `git init` 并提交（先征得用户同意） |
 | 目标目录已存在且非空 | 脚本拒绝覆盖；请用户换新目录，不要删除用户文件 |
+| 前端 `clone_frontend.py` 返回 `need_token=true` | 前端模板仓库为私有库，需用户提供可拉取代码的 token（可向框架维护者申请，只读权限即可）；不要尝试匿名克隆；用户没有 token 时改选本地前端文件夹或暂不启用前端 |
+| 前端 `clone_frontend.py` 返回 `token_rejected=true` | token 无效/已过期/无该私有仓库权限：请用户重新向框架维护者申请；Gitee 私人令牌可尝试 `--username <Gitee 用户名>` 或 token 用 `用户名:令牌` 形式；不要把 token 写入文件或输出，也不要在多次失败后绕过鉴权 |
+| 前端拉取后 `origin` 地址 | 脚本成功后会把 `origin` 重置为不含 token 的干净地址；后续 `git pull` 更新私有库需重新提供 token |
 
 ## 3. init
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| 镜像拉取超时 / 失败 | 加 `--registry docker.m.daocloud.io`（或 `TAYBCT_IMAGE_REGISTRY=host1,host2`）；调大 `--pull-timeout`；检查代理。离线：在联网机器 `python taybct.py images save`，把 `.taybct/images/*.tar` 拷到目标项目同目录，`python taybct.py images load`，再 `python taybct.py init --no-pull` |
+| 镜像拉取超时 / 失败 / 太慢 | 先确认已按阶段 1 配置 Docker 国内镜像源：`python scripts/docker_mirror.py --json` 查看 `configured`、`daemon_applied`，未生效则 `python scripts/docker_mirror.py --yes --restart --json` 并重启 Docker 后用 `docker info` 确认 `Registry Mirrors`；仍慢再加 `--registry docker.m.daocloud.io`（或 `TAYBCT_IMAGE_REGISTRY=host1,host2`）、调大 `--pull-timeout`、检查代理。离线：在联网机器 `python taybct.py images save`，把 `.taybct/images/*.tar` 拷到目标项目同目录，`python taybct.py images load`，再 `python taybct.py init --no-pull` |
+| `docker_mirror.py` 报 `daemon.json 不是合法 JSON` | 先手动修复现有 `~/.docker/daemon.json`（Linux `/etc/docker/daemon.json`）；脚本不会覆盖损坏文件 |
+| 写入 `daemon.json` / 重启 Docker 未生效 | 确认 `docker info` 输出 `Registry Mirrors:` 已含配置地址；Windows/macOS 退出并重启 Docker Desktop（或 `docker desktop restart`）；Linux `sudo systemctl restart docker` |
 | `--no-pull` 报缺镜像 | 先 `images load`；或放入 `.taybct/rabbitmq/`（MQ 插件）等缓存；联网环境去掉 `--no-pull` |
 | RabbitMQ 延迟插件下载失败 | 检查网络；可用 `TAYBCT_RABBITMQ_PLUGIN_URL` 指定地址，或手动把 `rabbitmq_delayed_message_exchange-3.13.0.ez` 放到 `.taybct/rabbitmq/` 后重跑 `init`；插件必须为 `[E*]` 运行态，仅 `[E ]` 表示未加载（等 MQ 就绪后重试） |
 | 中间件端口被占用 | `init` 会自动改用空闲端口并写入 `.taybct/ports.json`，不要手动改 compose 或复用未知服务；如自动分配后仍冲突，检查是否有残留容器/进程，或先与用户确认清理 |
@@ -56,8 +61,14 @@
 |---|---|
 | `frontend_info.py` 报缺少 `package.json` | 用户给的不是前端项目根目录；让用户确认目录 |
 | 返回 `candidates`（多个子项目） | monorepo 根目录没有 `dev` 脚本；让用户选择 `candidates` 中具体子目录后重新探测 |
-| Node 版本不满足 `engines.node` | 按 `references/environment.md`：Windows 用 nvm-windows，macOS/Linux 用 nvm 切到要求版本；切完重新安装对应 pnpm |
-| 缺 pnpm / 版本不符 | `corepack enable && corepack prepare pnpm@<packageManager 版本> --activate`，或 `npm install -g pnpm` |
+| 拉取前端后 `check_env.py --frontend` 报缺 `node` / `npm` / `pnpm` / `yarn` | 按 `components` 中 `required=true` 的缺失项安装：优先安装 nvm 后运行 `setup_frontend_env.py --dir <前端目录> --yes` 通过 nvm 安装匹配的 Node 与包管理器；`npm` 随 Node 安装；非必需工具缺失只会显示 `[SKIP]`，不影响继续 |
+| `check_env.py --frontend` 显示 `[RECOMM] nvm` 未安装 | 推荐安装 nvm：`install_env.py --component nvm --dry-run` 展示计划，征得同意后 `--yes`；重开终端/AI 会话后运行 `setup_frontend_env.py --dir <前端目录> --json` → `--yes` 安装 Node 与包管理器 |
+| `setup_frontend_env.py` 返回 `need_nvm=true` | 当前 Node 缺失/版本不符且未安装 nvm；先安装 nvm 并重开终端，再重跑脚本 |
+| Windows 下 `nvm use` 失败（权限/符号链接） | 以管理员身份打开终端，或开启 Windows 开发者模式；或手动执行 `nvm use <版本>` 后重跑 `check_env.py` |
+| macOS/Linux 新终端里 `nvm` 找不到 | 确认 shell 配置已加载 nvm：macOS Homebrew 在 `~/.zshrc` 配置 `NVM_DIR` 并 source `$(brew --prefix nvm)/nvm.sh`；Linux 确认 `~/.bashrc` 含 nvm 加载段，必要时 `source ~/.bashrc` 或重开终端 |
+| Node 版本不满足 `engines.node` | 运行 `setup_frontend_env.py --dir <前端目录> --json` 查看计划（自动按 `engines.node` 选版本），确认后 `--yes` 通过 nvm 安装并切换；不要用不匹配的全局版本硬跑 |
+| 缺 pnpm / yarn / 版本不符 | 优先由 `setup_frontend_env.py` 通过 corepack 激活项目 `packageManager` 指定版本；也可手动 `corepack enable && corepack prepare <packageManager 字段> --activate` |
+| Windows 下 `corepack`/`npm`/`pnpm` 执行失败 | 脚本已兼容 `.cmd`；若仍失败，可在 PowerShell/cmd 中手动执行 `corepack enable` 后重试 `check_env.py` |
 | 代理地址不是 9102 | 提示用户确认前端代理/环境变量（如 `VITE_SERVER_HOST`）是否指向 `http://127.0.0.1:9102`；不要擅自修改用户前端配置 |
 | Windows 下 `pnpm dev` 因 `NODE_OPTIONS=...` 前缀失败 | 在 Git Bash 中直接运行 `NODE_OPTIONS=--max-old-space-size=4096 ./node_modules/.bin/vite`，或让用户在对应 shell 中执行 |
 | 前端打不开 / 端口不对 | 看 dev server 日志里的实际端口；等待端口监听后再打开浏览器 |

@@ -4,7 +4,9 @@
   "frontend": {
     "templateRepo": "https://gitee.com/taybct/gx-web-monorepo-template.git",
     "templateAccess": "private",
-    "templateNote": "目前为私有仓库，无法直接 clone；后续会以其他形式提供，当前让用户选择本地前端项目文件夹。",
+    "templateNote": "前端模板仓库为私有库，不能匿名拉取：需用户提供可拉取代码的访问 token（可向框架维护者申请，只读权限即可），由 clone_frontend.py 拉取；不想提供 token 时可改选本地前端文件夹或暂不启用前端。",
+    "tokenNote": "token 仅用于本次克隆，由用户提供（可向框架维护者申请）；脚本不会回显 token，也不会写入项目文件或 .git/config。",
+    "tokenRequestContact": "框架维护者",
     "expectedBackendPort": 9102
   },
   "projects": [

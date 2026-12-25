@@ -25,7 +25,11 @@ BACKEND_PORT = 9102
 
 
 def run(cmd, timeout=20):
+    cmd = [str(x) for x in cmd]
     try:
+        # Windows 下 npm/pnpm/yarn 是 .cmd 脚本，直接 CreateProcess 会失败，需要经 cmd.exe 执行
+        if os.name == "nt" and cmd and cmd[0].lower().endswith((".cmd", ".bat")):
+            cmd = [os.environ.get("ComSpec", "cmd.exe"), "/d", "/c", cmd[0]] + cmd[1:]
         p = subprocess.run(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             timeout=timeout, text=True, encoding="utf-8", errors="replace",
@@ -86,8 +90,10 @@ def install_hint(component, os_kind):
             "java": "winget install -e --id EclipseAdoptium.Temurin.21.JDK",
             "maven": "winget install -e --id Apache.Maven",
             "docker": "winget install -e --id Docker.DockerDesktop（需 WSL2、管理员权限并重启/启动 Docker Desktop）",
+            "nvm": "winget install -e --id CoreyButler.NVMforWindows（安装后重开终端；nvm use 需管理员权限或开启开发者模式）",
             "node": "winget install -e --id OpenJS.NodeJS.LTS",
             "pnpm": "corepack enable && corepack prepare pnpm@latest --activate",
+            "yarn": "corepack enable && corepack prepare yarn@stable --activate（或 npm install -g yarn）",
         },
         "macos": {
             "python": "brew install python@3.12",
@@ -95,8 +101,10 @@ def install_hint(component, os_kind):
             "java": "brew install --cask temurin@21",
             "maven": "brew install maven",
             "docker": "brew install --cask docker（安装后启动 Docker.app）",
+            "nvm": "brew install nvm（按提示在 ~/.zshrc 配置 NVM_DIR 与 nvm.sh）",
             "node": "brew install node",
             "pnpm": "brew install pnpm",
+            "yarn": "brew install yarn",
         },
         "linux": {
             "python": "sudo apt install -y python3 python3-pip（或对应发行版包管理器）",
@@ -104,8 +112,10 @@ def install_hint(component, os_kind):
             "java": "sudo apt install -y openjdk-21-jdk",
             "maven": "sudo apt install -y maven",
             "docker": "按 https://docs.docker.com/engine/install/ 安装 Docker Engine 与 docker-compose-plugin",
+            "nvm": "curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash（后重开终端）",
             "node": "sudo apt install -y nodejs npm",
             "pnpm": "corepack enable && corepack prepare pnpm@latest --activate",
+            "yarn": "corepack enable && corepack prepare yarn@stable --activate（或 sudo npm install -g yarn）",
         },
     }
     tip = manual.get(os_kind, {}).get(component, "参考 references/environment.md")
@@ -286,10 +296,24 @@ def check_maven(os_kind, required):
     return _comp("ok", required=required, version=mv.group(1) if mv else "", path=path)
 
 
+def _docker_mirrors(os_kind):
+    """读取 daemon.json 中已配置的 registry-mirrors（只读）。"""
+    try:
+        import docker_mirror
+        return docker_mirror.read_mirrors(docker_mirror.docker_config_path(os_kind))
+    except Exception:
+        return []
+
+
 def check_docker(os_kind):
+    mirrors = _docker_mirrors(os_kind)
     path = shutil.which("docker")
     if not path:
-        return _comp("missing", hint="未找到 docker；需要 Docker Desktop / Docker Engine + Compose v2。" + install_hint("docker", os_kind))
+        return _comp(
+            "missing",
+            hint="未找到 docker；需要 Docker Desktop / Docker Engine + Compose v2。" + install_hint("docker", os_kind),
+            mirrors=mirrors,
+        )
     _, ver_out = run([path, "--version"], 15)
     m = re.search(r"Docker version\s+([^,\s]+)", ver_out)
     version = m.group(1) if m else first_line(ver_out)
@@ -297,9 +321,14 @@ def check_docker(os_kind):
     daemon_ok = rc_info == 0
     rc_compose, compose_out = run([path, "compose", "version"], 15)
     compose_ok = rc_compose == 0
+    mirror_note = "；registry-mirrors 已配置 %d 个" % len(mirrors) if mirrors else "；未配置国内镜像加速源（registry-mirrors）"
     if daemon_ok and compose_ok:
         cm = re.search(r"v?(\d+\.\d+\.\d+)", compose_out)
-        return _comp("ok", version=version, path=path, detail="Compose %s" % (cm.group(1) if cm else "v2"))
+        return _comp(
+            "ok", version=version, path=path,
+            detail="Compose %s%s" % (cm.group(1) if cm else "v2", mirror_note),
+            mirrors=mirrors,
+        )
     if not daemon_ok:
         lower = info_out.lower()
         if "permission denied" in lower:
@@ -308,11 +337,11 @@ def check_docker(os_kind):
             hint = "Docker 已安装但未运行：请启动 Docker Desktop，等待 docker info 成功后继续"
         else:
             hint = "Docker 已安装但未运行：请执行 sudo systemctl start docker（或 sudo service docker start）"
-        return _comp("warn", version=version, path=path, hint=hint, detail=last_line(info_out))
+        return _comp("warn", version=version, path=path, hint=hint, detail=last_line(info_out), mirrors=mirrors)
     return _comp(
         "warn", version=version, path=path,
         hint="缺少 docker compose v2：Docker Desktop 自带；Linux 请安装 docker-compose-plugin",
-        detail=last_line(compose_out),
+        detail=last_line(compose_out), mirrors=mirrors,
     )
 
 
@@ -336,32 +365,80 @@ def check_frontend(frontend_path, os_kind):
             "missing", hint="前端文件夹不可用：%s" % exc,
         )
         return components, warnings
-    components["node"] = _comp(
-        "ok" if info["node_ok"] else "missing",
-        version=info["node"],
-        hint="" if info["node_ok"] else (
-            "未找到 Node 或版本不满足 %s；%s" % (info["node_required"], install_hint("node", os_kind))
-        ),
-    )
     pm = info["package_manager"]
-    pm_hint = ""
-    if not info["package_manager_ok"]:
-        if pm == "pnpm":
-            pm_hint = "缺少 pnpm 或版本不符：corepack enable && corepack prepare %s --activate（或安装 pnpm）" % (
-                info["package_manager_required"] or "pnpm@latest")
-        else:
-            pm_hint = "缺少 %s，请安装后重试" % pm
-    components[pm] = _comp(
-        "ok" if info["package_manager_ok"] else "missing",
-        version=info["package_manager_version"],
-        hint=pm_hint,
+    required_tools = set(info.get("required_tools") or ["node", pm])
+    tools = info.get("tools") or {}
+    nvm = info.get("nvm") or tools.get("nvm") or {"available": False}
+    nvm_available = bool(nvm.get("available"))
+    components["nvm"] = _comp(
+        "ok" if nvm_available else "missing",
+        required=False,
+        recommended=True,
+        version=nvm.get("version", ""),
+        path=nvm.get("path", ""),
+        hint="" if nvm_available else (
+            "推荐安装 nvm 以管理 Node 版本（尤其多前端项目需要切换 Node）：%s" % install_hint("nvm", os_kind)
+        ),
+        detail="已安装 nvm，可用于管理 Node 版本" if nvm_available else "未安装，推荐安装后用 nvm 安装项目所需 Node 与包管理器",
     )
+    if not nvm_available:
+        warnings.insert(
+            0,
+            "未安装 nvm（推荐安装）：先 python scripts/install_env.py --component nvm --dry-run 查看计划、"
+            "征得同意后加 --yes 安装；再用 python scripts/setup_frontend_env.py --dir <前端目录> 通过 nvm 安装 Node 与包管理器",
+        )
+    for name in ("node", "npm", "pnpm", "yarn", "bun"):
+        tool = tools.get(name) or {"available": False, "version": "", "path": ""}
+        available = bool(tool.get("available"))
+        required = name in required_tools
+        hint = ""
+        if available:
+            hint = ""
+        elif required:
+            if name == "node":
+                hint = "未找到 Node 或版本不满足 %s；%s" % (info["node_required"], install_hint("node", os_kind))
+            elif name == pm:
+                if pm == "pnpm":
+                    hint = "缺少 pnpm 或版本不符：corepack enable && corepack prepare %s --activate（或安装 pnpm）" % (
+                        info["package_manager_required"] or "pnpm@latest")
+                else:
+                    hint = "缺少 %s（项目使用的包管理器），请安装后重试：%s" % (pm, install_hint(name, os_kind))
+            else:
+                hint = "缺少 %s：%s" % (name, install_hint(name, os_kind))
+        else:
+            hint = "非项目必需（项目使用 %s）；需要时再安装" % pm
+        if available:
+            version_ok = True
+            if name == "node":
+                version_ok = bool(info.get("node_ok", True))
+            elif name == pm:
+                version_ok = bool(info.get("package_manager_ok", True))
+            status = "ok" if version_ok else "warn"
+            if not version_ok and name == "node":
+                hint = "Node 版本不满足要求：当前 %s，项目要求 %s；请用 nvm 切换到匹配版本" % (
+                    tool.get("version", ""), info["node_required"])
+            elif not version_ok and name == pm:
+                hint = "已安装 %s %s，但版本不满足项目要求（%s）" % (
+                    pm, tool.get("version", ""), info["package_manager_required"] or "见 warning")
+        else:
+            status = "missing"
+        components[name] = _comp(
+            status,
+            required=required,
+            version=tool.get("version", ""),
+            path=tool.get("path", ""),
+            hint=hint,
+            detail="项目必需" if required else ("非必需，已安装" if available else "非必需，未安装"),
+            tool_required=required,
+        )
     components["frontend"] = _comp(
         "ok" if info["ok"] else "warn",
         version="",
         path=info["dir"],
-        detail="%s，端口 %d，启动命令 %s" % (
-            info["package_manager"], info["port"], " ".join(info["dev_command"])),
+        detail="%s，端口 %d，启动命令 %s；必需工具: %s" % (
+            info["package_manager"], info["port"], " ".join(info["dev_command"]),
+            ", ".join(sorted(required_tools))),
+        missing_required_tools=info.get("missing_required_tools") or [],
     )
     warnings.extend(info.get("warnings", []))
     return components, warnings
@@ -385,6 +462,11 @@ def main(argv=None):
     components["java"] = check_java(os_kind)
     components["maven"] = check_maven(os_kind, required=(args.mode == "archetype"))
     components["docker"] = check_docker(os_kind)
+    if components["docker"].get("status") == "ok" and not components["docker"].get("mirrors"):
+        warnings.append(
+            "Docker 未配置国内镜像加速源（registry-mirrors），init 拉取镜像可能很慢；"
+            "先运行 python scripts/docker_mirror.py --json 查看计划，确认后加 --yes --restart 写入"
+        )
     if args.frontend:
         fe_components, fe_warnings = check_frontend(args.frontend, os_kind)
         components.update(fe_components)
@@ -397,9 +479,12 @@ def main(argv=None):
         )
 
     issues = []
+    recommended_missing = []
     for name, comp in components.items():
         if comp.get("required", True) and comp["status"] != "ok":
             issues.append(name)
+        if comp.get("recommended") and comp["status"] != "ok":
+            recommended_missing.append(name)
 
     result = {
         "ok": not issues,
@@ -409,6 +494,7 @@ def main(argv=None):
         "frontend": args.frontend,
         "components": components,
         "issues": issues,
+        "recommended_missing": recommended_missing,
         "warnings": warnings,
     }
 
@@ -416,7 +502,7 @@ def main(argv=None):
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         print("操作系统: %s (%s, %s)" % (os_info["name"], os_info["kind"], os_info["machine"]))
-        order = ["python", "git", "java", "maven", "docker", "node", "pnpm", "yarn", "npm", "bun", "frontend"]
+        order = ["python", "git", "java", "maven", "docker", "nvm", "node", "pnpm", "yarn", "npm", "bun", "frontend"]
         names = [n for n in order if n in components] + [n for n in components if n not in order]
         for name in names:
             comp = components[name]
@@ -427,6 +513,8 @@ def main(argv=None):
                 label = "[WARN]   "
             elif comp.get("required", True):
                 label = "[MISSING]"
+            elif comp.get("recommended"):
+                label = "[RECOMM] "
             else:
                 label = "[SKIP]   "
             desc = name
@@ -441,6 +529,8 @@ def main(argv=None):
                 print("           %s" % comp["hint"])
         for warning in warnings:
             print("[WARN]   %s" % warning)
+        if recommended_missing:
+            print("建议处理（推荐，不阻塞）: %s" % ", ".join(recommended_missing))
         if issues:
             print("结论: 环境未就绪，需要处理: %s" % ", ".join(issues))
         else:

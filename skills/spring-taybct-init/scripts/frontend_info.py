@@ -8,6 +8,7 @@
 """
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -22,7 +23,11 @@ class FrontendError(Exception):
 
 
 def run(cmd, timeout=15):
+    cmd = [str(x) for x in cmd]
     try:
+        # Windows 下 npm/pnpm/yarn 是 .cmd 脚本，直接 CreateProcess 会失败，需要经 cmd.exe 执行
+        if os.name == "nt" and cmd and cmd[0].lower().endswith((".cmd", ".bat")):
+            cmd = [os.environ.get("ComSpec", "cmd.exe"), "/d", "/c", cmd[0]] + cmd[1:]
         p = subprocess.run(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             timeout=timeout, text=True, encoding="utf-8", errors="replace",
@@ -219,6 +224,123 @@ def _detect_proxy_targets(root):
     return targets
 
 
+__all__ = ["FrontendError", "inspect_frontend", "detect_nvm", "satisfies"]
+
+
+def detect_nvm():
+    """探测是否安装 nvm（Windows 为 nvm-windows 可执行文件；macOS/Linux 为 nvm.sh 脚本）。只读。"""
+    info = {"available": False, "path": "", "version": "", "kind": "", "detail": ""}
+    if os.name == "nt":
+        candidates = []
+        found = shutil.which("nvm")
+        if found:
+            candidates.append(Path(found))
+        nvm_home = os.environ.get("NVM_HOME")
+        if nvm_home:
+            candidates.append(Path(nvm_home) / "nvm.exe")
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            candidates.append(Path(appdata) / "nvm" / "nvm.exe")
+        candidates.append(Path("C:/nvm4w/nvm.exe"))
+        seen = set()
+        for cand in candidates:
+            key = str(cand).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            if not cand.is_file():
+                continue
+            rc, out = run([cand, "version"], timeout=10)
+            if rc != 0:
+                rc, out = run([cand, "--version"], timeout=10)
+            m = re.search(r"(\d+\.\d+\.\d+)", out or "")
+            info.update({
+                "available": True,
+                "path": str(cand),
+                "version": m.group(1) if m else (out.strip().splitlines()[0].strip() if out.strip() else ""),
+                "kind": "nvm-windows",
+            })
+            return info
+        return info
+
+    scripts = []
+    nvm_dir = os.environ.get("NVM_DIR")
+    if nvm_dir:
+        scripts.append(Path(nvm_dir).expanduser() / "nvm.sh")
+    scripts.extend([
+        Path.home() / ".nvm" / "nvm.sh",
+        Path("/opt/homebrew/opt/nvm/nvm.sh"),
+        Path("/usr/local/opt/nvm/nvm.sh"),
+        Path("/usr/share/nvm/nvm.sh"),
+    ])
+    seen = set()
+    for script in scripts:
+        key = str(script)
+        if key in seen:
+            continue
+        seen.add(key)
+        if not script.is_file():
+            continue
+        version = ""
+        cmd = 'export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"; . "%s" >/dev/null 2>&1; nvm --version' % script
+        rc, out = run(["bash", "-c", cmd], timeout=12)
+        if rc == 0 and out:
+            m = re.search(r"(\d+\.\d+\.\d+)", out)
+            version = m.group(1) if m else out.strip().splitlines()[0].strip()
+        info.update({
+            "available": True,
+            "path": str(script),
+            "version": version,
+            "kind": "nvm-sh",
+        })
+        return info
+    return info
+
+
+TOOL_SPECS = (
+    ("node", "node", ["-v"]),
+    ("npm", "npm", ["--version"]),
+    ("pnpm", "pnpm", ["--version"]),
+    ("yarn", "yarn", ["--version"]),
+    ("bun", "bun", ["--version"]),
+)
+
+
+def _detect_tools():
+    """探测前端可能用到的工具链（nvm/node/npm/pnpm/yarn/bun）是否可用及版本。"""
+    tools = {}
+    nvm = detect_nvm()
+    tools["nvm"] = {
+        "name": "nvm",
+        "available": nvm["available"],
+        "path": nvm["path"],
+        "version": nvm["version"],
+        "detail": nvm.get("kind", ""),
+        "required": False,
+    }
+    for name, exe, version_args in TOOL_SPECS:
+        path = shutil.which(exe)
+        version = ""
+        detail = ""
+        if path:
+            rc, out = run([path] + version_args)
+            if rc == 0 and out:
+                first = out.strip().splitlines()[0].strip()
+                m = re.search(r"(\d+\.\d+\.\d+)", first)
+                version = m.group(1) if m else first
+            else:
+                detail = out or "版本探测失败（exit=%s）" % rc
+        tools[name] = {
+            "name": name,
+            "available": bool(path),
+            "path": path or "",
+            "version": version,
+            "detail": detail,
+            "required": False,
+        }
+    return tools
+
+
 def inspect_frontend(directory):
     root = Path(directory).expanduser().resolve()
     if not root.is_dir():
@@ -273,23 +395,38 @@ def inspect_frontend(directory):
     node_required = engines.get("node") if isinstance(engines, dict) else None
     pnpm_required = engines.get("pnpm") if isinstance(engines, dict) else None
 
+    tools = _detect_tools()
+    required_tools = ["node"]
+    if pm not in required_tools:
+        required_tools.append(pm)
+    for name, tool in tools.items():
+        tool["required"] = name in required_tools
+
+    if not tools["nvm"]["available"]:
+        # nvm 放在 warnings 最前面，提示优先安装
+        warnings.insert(
+            0,
+            "未安装 nvm（Node 版本管理器）：建议先安装 nvm，再用 nvm 安装/切换项目要求的 Node 版本与包管理器"
+            "（python scripts/install_env.py --component nvm；python scripts/setup_frontend_env.py --dir <前端目录>）",
+        )
+
     warnings = []
-    node_path = shutil.which("node")
-    node_version = ""
+    node_tool = tools["node"]
+    node_path = node_tool["path"]
+    node_version = node_tool["version"]
     node_ok = True
     if not node_path:
         node_ok = False
         warnings.append("未找到 node，请安装 Node.js（或按项目 engines.node 用 nvm 切换版本）")
     else:
-        _, out = run([node_path, "-v"])
-        m = re.search(r"v?(\d+\.\d+\.\d+)", out)
-        node_version = m.group(1) if m else out.strip()
+        node_tool["available"] = True
         if node_required and not satisfies(node_version, node_required):
             node_ok = False
             warnings.append("Node 版本不满足要求：当前 %s，项目要求 %s；请用 nvm 切换到匹配版本" % (node_version, node_required))
 
-    pm_path = shutil.which(pm)
-    pm_version = ""
+    pm_tool = tools.get(pm) or {"path": "", "version": "", "available": False}
+    pm_path = pm_tool.get("path", "")
+    pm_version = pm_tool.get("version", "")
     pm_ok = True
     pm_required_major = None
     if pm_field:
@@ -299,8 +436,6 @@ def inspect_frontend(directory):
         hint = "corepack enable" if pm == "pnpm" else "npm install -g %s" % pm
         warnings.append("未找到 %s（项目使用 %s，依据 %s）；可执行 %s" % (pm, pm, pm_source, hint))
     else:
-        _, out = run([pm_path, "--version"])
-        pm_version = out.strip().splitlines()[0] if out.strip() else ""
         if pnpm_required and pm == "pnpm" and not satisfies(pm_version, pnpm_required):
             pm_ok = False
             warnings.append("pnpm 版本不满足 engines.pnpm：当前 %s，要求 %s" % (pm_version, pnpm_required))
@@ -312,6 +447,8 @@ def inspect_frontend(directory):
                     % (pm_field, pm, pm_version, pm_field)
                 )
 
+    missing_required_tools = [name for name in required_tools if not (tools.get(name) or {}).get("available")]
+
     if proxy_targets and not matches:
         warnings.append(
             "前端代理/后端地址未指向 9102（检测到 %s）；若后端网关端口为 9102，请确认前端代理配置（不要擅自修改用户前端配置）"
@@ -321,7 +458,7 @@ def inspect_frontend(directory):
         warnings.append("未检测到前端代理配置；请确认前端如何访问后端网关 9102")
 
     return {
-        "ok": bool(node_ok and pm_ok),
+        "ok": bool(node_ok and pm_ok and not missing_required_tools),
         "dir": str(root),
         "name": pkg.get("name", ""),
         "package_manager": pm,
@@ -340,6 +477,10 @@ def inspect_frontend(directory):
         "node": node_version,
         "node_required": node_required or "",
         "node_ok": node_ok,
+        "nvm": tools["nvm"],
+        "tools": tools,
+        "required_tools": required_tools,
+        "missing_required_tools": missing_required_tools,
         "warnings": warnings,
     }
 
@@ -369,6 +510,19 @@ def main(argv=None):
         print("  开发端口: %d（%s）" % (info["port"], info["port_source"]))
         print("  代理/后端地址: %s" % (", ".join(info["proxy_targets"]) or "未检测到"))
         print("  Node: %s%s" % (info["node"] or "未安装", "（要求 %s）" % info["node_required"] if info["node_required"] else ""))
+        print("  前端工具链:")
+        for name in ("nvm", "node", "npm", "pnpm", "yarn", "bun"):
+            tool = info["tools"].get(name)
+            if not tool:
+                continue
+            if name == "nvm":
+                flag = "推荐"
+            else:
+                flag = "必需" if tool.get("required") else "可选"
+            if tool["available"]:
+                print("    [OK]   %s %s（%s）" % (name, tool["version"] or "版本未知", flag))
+            else:
+                print("    [MISS] %s 未安装（%s）" % (name, flag))
         for warning in info["warnings"]:
             print("  [WARN] %s" % warning)
     return 0 if info["ok"] else 1

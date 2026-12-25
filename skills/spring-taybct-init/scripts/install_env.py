@@ -17,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-COMPONENTS = ("python", "git", "java", "maven", "docker", "node", "pnpm")
+COMPONENTS = ("python", "git", "java", "maven", "docker", "nvm", "node", "pnpm", "yarn")
 
 
 def detect_os():
@@ -62,13 +62,14 @@ def _is_wsl():
 
 def plan_windows(component):
     notes = []
-    if component == "pnpm":
+    if component in ("pnpm", "yarn"):
+        pkg = "pnpm@latest" if component == "pnpm" else "yarn@latest"
         if shutil.which("corepack"):
             notes.append("corepack 需要管理员 PowerShell（或 Node 安装目录可写）")
-            return [(["corepack", "enable"], False), (["corepack", "prepare", "pnpm@latest", "--activate"], False)], notes
+            return [(["corepack", "enable"], False), (["corepack", "prepare", pkg, "--activate"], False)], notes
         if shutil.which("npm"):
-            return [(["npm", "install", "-g", "pnpm"], False)], ["全局 npm 安装可能需要管理员权限"]
-        return [], ["未找到 corepack/npm：请先安装 Node.js，再执行 corepack enable 或 npm install -g pnpm"]
+            return [(["npm", "install", "-g", component], False)], ["全局 npm 安装可能需要管理员权限"]
+        return [], ["未找到 corepack/npm：请先安装 Node.js，再执行 corepack enable 或 npm install -g %s" % component]
 
     winget_ids = {
         "python": "Python.Python.3.12",
@@ -76,6 +77,7 @@ def plan_windows(component):
         "java": "EclipseAdoptium.Temurin.21.JDK",
         "maven": "Apache.Maven",
         "docker": "Docker.DockerDesktop",
+        "nvm": "CoreyButler.NVMforWindows",
         "node": "OpenJS.NodeJS.LTS",
     }
     choco_names = {
@@ -84,6 +86,7 @@ def plan_windows(component):
         "java": "temurin21",
         "maven": "maven",
         "docker": "docker-desktop",
+        "nvm": "nvm",
         "node": "nodejs-lts",
     }
     if component == "docker":
@@ -91,6 +94,10 @@ def plan_windows(component):
         notes.append("安装后请手动启动 Docker Desktop，等待 docker info 成功后再继续")
     if component == "java":
         notes.append("安装后新开终端；若 PATH 未刷新，把 JAVA_HOME 指向 C:\\Program Files\\Eclipse Adoptium\\jdk-21*")
+    if component == "nvm":
+        notes.append("安装后请重新打开终端（或重启 AI 会话）使 nvm 命令生效")
+        notes.append("nvm-windows 切换版本（nvm use）需要管理员权限或开启 Windows 开发者模式；"
+                     "安装完 nvm 后运行 setup_frontend_env.py 按项目要求安装 Node 与包管理器")
 
     winget = _find_winget()
     if winget:
@@ -111,13 +118,20 @@ def plan_macos(component):
         "java": ["brew", "install", "--cask", "temurin@21"],
         "maven": ["brew", "install", "maven"],
         "docker": ["brew", "install", "--cask", "docker"],
+        "nvm": ["brew", "install", "nvm"],
         "node": ["brew", "install", "node"],
         "pnpm": ["brew", "install", "pnpm"],
+        "yarn": ["brew", "install", "yarn"],
     }
     if component == "docker":
         notes.append("安装后执行 open -a Docker 启动 Docker Desktop，等待 docker info 成功")
     if component == "java":
         notes.append("安装后新开终端；可用 /usr/libexec/java_home -v 21 查看 JDK 21 路径并设置 JAVA_HOME")
+    if component == "nvm":
+        notes.append("安装后把以下内容加入 ~/.zshrc 并重开终端：")
+        notes.append('  export NVM_DIR="$HOME/.nvm"')
+        notes.append('  [ -s "$(brew --prefix nvm)/nvm.sh" ] && \\. "$(brew --prefix nvm)/nvm.sh"')
+        notes.append("然后用 setup_frontend_env.py 通过 nvm 安装项目要求的 Node 与包管理器")
     return [(cmds[component], False)], notes
 
 
@@ -142,11 +156,22 @@ def plan_linux(component, distro, like):
             items.append((["usermod", "-aG", "docker", user], True))
         return items, notes
 
-    if component == "pnpm":
+    if component == "nvm":
+        notes.append("使用 nvm 官方安装脚本安装 nvm（v0.40.1）")
+        notes.append("安装后重新打开终端（或执行 source ~/.bashrc）使 nvm 命令生效")
+        notes.append("然后用 setup_frontend_env.py 通过 nvm 安装项目要求的 Node 与包管理器")
+        return [
+            (["curl", "-fsSL", "https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh",
+              "-o", "/tmp/taybct-nvm-install.sh"], False),
+            (["bash", "/tmp/taybct-nvm-install.sh"], False),
+        ], notes
+
+    if component in ("pnpm", "yarn"):
+        pkg = "pnpm@latest" if component == "pnpm" else "yarn@latest"
         if shutil.which("corepack"):
-            return [(["corepack", "enable"], True), (["corepack", "prepare", "pnpm@latest", "--activate"], True)], ["需要管理员权限（sudo）"]
+            return [(["corepack", "enable"], True), (["corepack", "prepare", pkg, "--activate"], True)], ["需要管理员权限（sudo）"]
         if shutil.which("npm"):
-            return [(["npm", "install", "-g", "pnpm"], True)], ["需要管理员权限（sudo）"]
+            return [(["npm", "install", "-g", component], True)], ["需要管理员权限（sudo）"]
         return [], ["未找到 corepack/npm：请先安装 Node.js"]
 
     if debian:
@@ -198,7 +223,12 @@ def build_plan(component, os_kind):
 
 def run_item(cmd, needs_root, os_kind):
     display = " ".join(shlex.quote(str(x)) for x in cmd)
-    run_cmd = list(cmd)
+    run_cmd = [str(x) for x in cmd]
+    # Windows 下 corepack/npm 等是 .cmd 脚本，先解析为绝对路径并经 cmd.exe 执行
+    resolved = shutil.which(run_cmd[0]) or run_cmd[0]
+    run_cmd[0] = resolved
+    if os.name == "nt" and resolved.lower().endswith((".cmd", ".bat")):
+        run_cmd = [os.environ.get("ComSpec", "cmd.exe"), "/d", "/c", resolved] + run_cmd[1:]
     is_root = hasattr(os, "geteuid") and os.geteuid() == 0
     if needs_root and os_kind == "linux" and not is_root:
         sudo = shutil.which("sudo")

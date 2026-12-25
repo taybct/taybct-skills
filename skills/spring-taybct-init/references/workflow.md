@@ -45,7 +45,30 @@ python <skill>/scripts/create_project.py --project single --mode archetype --dir
 - git 模式：默认分支取注册表（`main`），`--branch` 可覆盖；`--framework-version <版本>` 则先校验远端存在该 tag，再 `git clone --branch <tag>` 检出（detached HEAD，`origin` 仍是框架仓库更新源）；`--branch` 与 `--framework-version` 互斥。`--framework-version` 与 `--branch` 均省略即最新分支。
 - 创建后检查 JSON：`ready`、`framework_version`、`checked_out`/`detached_head`（git 模式）、`archetype_version`（archetype 模式）、`warnings`；`ready=true` 才能继续。
 
+### 2.1 前端（可选）：从 git 拉取私有模板仓库
+
+前端模板仓库 `https://gitee.com/taybct/gx-web-monorepo-template.git`（注册表 `frontend.templateRepo`）为**私有仓库**，不能匿名拉取。选择从 git 拉取时必须由用户提供可拉取代码的 token（只读权限即可，可向框架维护者申请）：
+
+```bash
+# 方式 A：token 通过参数传入（脚本不会在输出/日志中回显）
+python <skill>/scripts/clone_frontend.py --dir D:/dev/frontend/app --token <用户提供的token> --json
+
+# 方式 B：token 通过环境变量传入（避免出现在命令参数中）
+TAYBCT_FRONTEND_TOKEN=<token> python <skill>/scripts/clone_frontend.py --dir D:/dev/frontend/app --json
+
+# 可选：指定分支/tag 或仓库地址
+python <skill>/scripts/clone_frontend.py --dir D:/dev/frontend/app --repo https://gitee.com/taybct/gx-web-monorepo-template.git --branch main --token <token> --json
+```
+
+- 目标目录必须不存在或为空；脚本禁用交互式凭据提示，失败不会卡住等待输入。
+- **token 安全**：token 只拼进本次 clone 的临时 URL；成功后脚本自动 `git remote set-url origin <不含 token 的地址>`，不会写入 `.git/config`、项目文件或输出；错误输出中的 token 会被替换为 `***`。
+- 返回 `ok=true` 后，`dir` 即前端文件夹，继续按第 5 节先检查 Node/npm/pnpm/yarn 环境。
+- 返回 `need_token=true`：未提供 token → 请用户提供（可向框架维护者申请），或改选本地前端文件夹/暂不启用前端。
+- 返回 `token_rejected=true`：token 无效/过期/无仓库权限 → 请用户重新提供或重新申请；Gitee 私人令牌可尝试 `--username <Gitee 用户名>`，或 token 使用 `用户名:令牌` 形式；不要反复重试或绕过鉴权。
+
 ## 3. init 执行顺序（`python taybct.py init`）
+
+> 执行 `init` 前应先完成 Docker 国内镜像源配置：`python <skill>/scripts/docker_mirror.py --json` 查看，确认后 `--yes --restart` 写入并重启，再用 `docker info` 确认 `Registry Mirrors` 生效。未配置时直连 Docker Hub 拉取镜像可能非常慢甚至超时（详见 `references/environment.md`「Docker 国内镜像源」）。
 
 1. **识别项目**：定位项目根目录（含 `spec/framework-spec.json`），读取脚手架类型（`cloud` / `single`）与框架版本。
 2. **解析服务**：必需服务（cloud：Nacos、Redis、PostgreSQL；single：PostgreSQL、Redis）+ `--with` 选装（`mq`、`es`、`logstash`/`elk`、`rustfs`）。
@@ -93,23 +116,46 @@ python taybct.py run --stop              # 停止由 run 启动的进程
 - 入口：`http://localhost:9102/pureadmin/index.html`（备选 `/login`）；`run` 输出“全部模块已启动”且端口可访问即成功。
 - 端口重映射只影响中间件；后端网关端口固定 9102，`run` 会自动注入 `.taybct/ports.json` 中的 Nacos/Redis/MQ/ES/RustFS 端口参数。
 
-## 5. 前端（本地文件夹）
+## 5. 前端（git 拉取或本地文件夹）
 
-已知前端模板仓库：`https://gitee.com/taybct/gx-web-monorepo-template.git`（**目前私有，无法直接 clone**；后续提供形式待定，当前让用户选择本地前端文件夹）。
+前端来源三选一：
+- **从 git 拉取私有模板仓库**：`https://gitee.com/taybct/gx-web-monorepo-template.git`（私有，需用户提供可拉取代码的 token，可向框架维护者申请），用 `scripts/clone_frontend.py` 拉取（见 2.1）。
+- **已有本地前端文件夹**：用户提供绝对路径。
+- **暂不启用前端**：仅后端。
 
-1. 探测：
+无论来源如何，**拉取/确认前端文件夹后都要先检查前端环境**：
+
+1. **检查前端环境（nvm + Node、npm、pnpm、yarn、bun）**：
    ```bash
+   python <skill>/scripts/check_env.py --project <cloud|single> --mode <git|archetype> --frontend <前端文件夹> --json
    python <skill>/scripts/frontend_info.py --dir <前端文件夹> --json
    ```
-   输出：包管理器（`packageManager` 字段 / lockfile）、`install_command`、`dev_script`、`dev_command`、开发端口（`.env*` 的 `VITE_PORT`/`PORT`、`vite.config.*` 的 `server.port`、脚本 `--port`）、代理/后端地址（`VITE_SERVER_HOST`、`proxy.target` 等）、Node/pnpm 版本要求与告警。
-2. 若返回 `candidates`（monorepo 根目录没有 `dev` 脚本）：让用户选择 `candidates` 中的具体子项目目录后重新探测。
-3. Node / 包管理器处理：
-   - 版本不匹配时按项目 `engines.node` 切换：Windows 用 nvm-windows，macOS/Linux 用 nvm；切换后安装对应版本 pnpm（`corepack enable && corepack prepare pnpm@<版本> --activate`），不要用全局版本硬跑。
-   - 缺 `pnpm`：`corepack enable && corepack prepare pnpm@latest --activate` 或 `npm install -g pnpm`。
-4. 安装依赖（`needs_install=true` 时，先征得用户同意）：在 frontend 目录执行 `install_command`。
-5. 后台启动 `dev_command`（例如 `pnpm dev`）；等待端口监听；如果日志显示实际端口与探测不同，以日志为准。Windows 下 `package.json` 脚本里的前置环境变量可能不被 cmd 识别，可直接运行 `NODE_OPTIONS=--max-old-space-size=4096 ./node_modules/.bin/vite`（Git Bash）或等价方式。
-6. 用内置浏览器/系统浏览器打开 `http://127.0.0.1:<端口>/` 交用户验证；后端网关应为 `http://127.0.0.1:9102`（探测到的代理不匹配时只提示，不擅自修改前端配置）。
-7. 保留前后端运行；用户确认后继续 `verify` 与总结。
+   - `check_env.py` 的 `components` 包含 `nvm`（`recommended=true`，缺失时进入 `recommended_missing`）与 `node`、`npm`、`pnpm`、`yarn`、`bun`、`frontend`；其中 `node` 与项目实际使用的包管理器为 `required=true`，其余为可选；`issues` 列出缺失/版本不符的必需项。
+   - `frontend_info.py` 输出 `nvm`、`tools`（每个工具的 `available/path/version/required`）、`required_tools`、`missing_required_tools`、`install_command`、`dev_script`、`dev_command`、开发端口、代理/后端地址、Node/pnpm 版本要求与 `warnings`；nvm 缺失时其 `warnings` 首条会提示安装 nvm。
+2. **nvm：已安装最好，未安装则优先安装**：
+   - `components.nvm.status == "ok"`：直接用 nvm 管理 Node 版本。
+   - 缺失（`recommended_missing` 含 `nvm`）：向用户说明推荐用 nvm 管理 Node 版本，展示 `python <skill>/scripts/install_env.py --component nvm --dry-run`，**征得同意**后 `--yes` 安装：
+     - Windows：`winget install -e --id CoreyButler.NVMforWindows`（或 choco `nvm`）；安装后重开终端；`nvm use` 需要管理员权限或开启 Windows 开发者模式。
+     - macOS：`brew install nvm`，按脚本提示在 `~/.zshrc` 配置 `NVM_DIR` 与 `nvm.sh` 后重开终端。
+     - Linux：nvm 官方安装脚本（v0.40.1），安装后重开终端 / `source ~/.bashrc`。
+   - 用户拒绝安装 nvm 或安装失败时：若系统 Node 版本已满足要求，可回退用 `install_env.py --component node,pnpm|yarn`（先 dry-run 再 `--yes`），并如实说明未使用 nvm。
+3. **通过 nvm 安装项目所需 Node 与包管理器**（先看计划，征得同意后执行）：
+   ```bash
+   python <skill>/scripts/setup_frontend_env.py --dir <前端文件夹> --json
+   python <skill>/scripts/setup_frontend_env.py --dir <前端文件夹> --yes --json
+   # 可选：--node-version 20 / 20.11.1 / lts 覆盖目标 Node 版本
+   ```
+   - 脚本根据 `engines.node` 选择目标：精确版本直接用；`^`/`~`/`20.x` 等锁定主版本；`>=18` 等范围优先选满足范围的 LTS 主版本；未声明时用最新 LTS。
+   - 当前 Node 缺失或不满足时调用 nvm：Windows 执行 `nvm install <target>` + `nvm use <target>`；macOS/Linux 在加载 nvm 的 shell 中执行 `nvm install <target> && nvm use <target> && nvm alias default "$(nvm current)"`（使新终端默认生效）。
+   - 切换 Node 后（或当前缺少/版本不符时）激活包管理器：`corepack enable && corepack prepare <packageManager 字段，如 pnpm@9.0.0> --activate`，无 corepack 时退回 `npm install -g <spec>`；`npm` 项目无需额外操作，`bun` 需按项目文档单独安装。
+   - `need_nvm=true` 表示尚未安装 nvm：回到第 2 步安装 nvm 后重试；执行完成后重开终端/AI 会话，再重跑 `check_env.py --frontend` 与 `frontend_info.py` 确认 `ok=true`。
+4. 探测前端项目：若 `frontend_info.py` 返回 `candidates`（monorepo 根目录没有 `dev` 脚本），让用户选择 `candidates` 中的具体子项目目录后重新探测。
+5. 安装依赖（`needs_install=true` 时，先征得用户同意）：在 frontend 目录执行 `install_command`。
+6. 后台启动 `dev_command`（例如 `pnpm dev`）；等待端口监听；如果日志显示实际端口与探测不同，以日志为准。Windows 下 `package.json` 脚本里的前置环境变量可能不被 cmd 识别，可直接运行 `NODE_OPTIONS=--max-old-space-size=4096 ./node_modules/.bin/vite`（Git Bash）或等价方式。
+7. 用内置浏览器/系统浏览器打开 `http://127.0.0.1:<端口>/` 交用户验证；后端网关应为 `http://127.0.0.1:9102`（探测到的代理不匹配时只提示，不擅自修改前端配置）。
+8. 保留前后端运行；用户确认后继续 `verify` 与总结。
+
+> 私有前端仓库的 token 只用于本次克隆，不写进项目文件、命令输出、交付总结或 `.git/config`；后续在该前端目录执行 `git pull` 更新私有库时需重新提供 token。
 
 ## 6. verify
 
@@ -180,12 +226,20 @@ python <skill>/scripts/check_env.py --project cloud --mode git --frontend <dir> 
 python <skill>/scripts/install_env.py --component java,docker --dry-run
 python <skill>/scripts/install_env.py --component java,docker --yes
 
+# Docker 国内镜像源（默认只读，--yes 备份并写入，--restart 重启 Docker）
+python <skill>/scripts/docker_mirror.py --json
+python <skill>/scripts/docker_mirror.py --yes --restart --json
+
 # 创建（省略 --framework-version 为最新版本）
 python <skill>/scripts/list_versions.py --project cloud --json
 python <skill>/scripts/create_project.py --project cloud --mode git --dir <target> --json
 python <skill>/scripts/create_project.py --project cloud --mode git --dir <target> --framework-version 3.5.5 --json
 python <skill>/scripts/create_project.py --project single --mode archetype --dir <target> --json
 python <skill>/scripts/create_project.py --project single --mode archetype --dir <target> --framework-version 3.5.5 --json
+
+# 前端私有模板仓库（token 可向框架维护者申请；不回显、不落盘）
+python <skill>/scripts/clone_frontend.py --dir <frontend> --token <token> --json
+TAYBCT_FRONTEND_TOKEN=<token> python <skill>/scripts/clone_frontend.py --dir <frontend> --json
 
 # 初始化 / 启动 / 校验
 cd <target>
@@ -195,7 +249,12 @@ python taybct.py verify
 python taybct.py run --stop
 
 # 前端
+python <skill>/scripts/check_env.py --project cloud --mode git --frontend <frontend> --json
 python <skill>/scripts/frontend_info.py --dir <frontend> --json
+python <skill>/scripts/install_env.py --component nvm --dry-run          # 未安装 nvm 时先装 nvm
+python <skill>/scripts/install_env.py --component nvm --yes
+python <skill>/scripts/setup_frontend_env.py --dir <frontend> --json     # 查看 nvm 安装 Node/包管理器计划
+python <skill>/scripts/setup_frontend_env.py --dir <frontend> --yes --json
 cd <frontend> && <install_command>
 cd <frontend> && <dev_command>     # 后台运行
 ```
