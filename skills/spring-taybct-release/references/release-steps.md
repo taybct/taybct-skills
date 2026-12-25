@@ -4,6 +4,12 @@
 
 ## 阶段 0：发布前确认
 
+0. **发布模式（第一个问题，问用户）**
+   - 先问用户本次是 **仅本地测试（local）** 还是 **正式发线上（online）**；未明确前不执行任何提交/推送/上传/Release/日志动作。
+   - **仅本地测试**：只执行阶段 0–4（版本号/同步版本 → 本地安装 → archetype 本地安装 → 示例项目 `init / run / verify`），然后按“本地测试模式收尾（替代阶段 5–9）”交付并停止。不需要 GPG、Central 凭据或 Git 平台令牌；不写发布日志、不建 tag/Release、不改博客；**默认不 commit**（本地提交需另行问用户）。
+   - **正式发线上**：阶段 0–9 全流程，阶段 5–9 及发布日志/博客才生效。
+   - 若用户先选了正式发线上、后来改为本地测试，只回退到阶段 4 收尾，已产生的本地改动保留、不推送。
+
 1. **发布对象与顺序**
    - 顺序：`tools` → `cloud` / `single`（cloud、single 都依赖 tools；两者相互独立，可只发其一）。
    - `spring-taybct` 只作 cloud / single 的共同主载体，**不再发版**。
@@ -12,6 +18,7 @@
    - 默认当前小版本 +1；用户指定则以用户为准。
    - Maven 与 Gradle 两套构建版本必须统一（阶段 2 校验）。
 3. **凭据与环境**
+   - **仅本地测试模式**不需要 GPG、Central 凭据与 Git 平台令牌，本地 Maven 仓库（`~/.m2/settings.xml` 的 `localRepository`）可写即可；本节凭据要求只在正式发线上模式生效。
    - JDK 21；GPG 主密钥 `7414F9E8`（`GPG_KEY_ID=7414F9E8`、`GPG_SECRET_KEY_RING_FILE=D:/dev/environment/gpg/7414F9E8.asc`、`GPG_PASSPHRASE`）。
    - `~/.m2/settings.xml`：`localRepository`、server `taybct`（Central 用户名/令牌）、`<gpg.keyname>7414F9E8!</gpg.keyname>`（`!` 强制主密钥签名）。
    - 令牌环境变量：`GITEE_TOKEN`、`GITCODE_TOKEN`、`GITHUB_TOKEN`（用户级环境变量，Bash 读取不到时可从注册表 `HKCU\Environment` 读取）。
@@ -48,7 +55,7 @@
    - `check-version-sync.py` 通过；全部 pom XML 可解析且 self/parent 为新版本。
    - `./gradlew -q properties | grep version`（或 `mvn -o -N help:evaluate`）返回新版本。
 
-## 阶段 3：本地测试（仅本地，不发布）
+## 阶段 3：本地测试（仅本地，不发布；两种模式都执行）
 
 > 细则（环境探测、Nacos 导出、pgsql→sqlite、启动参数、关闭）见 `references/local-testing.md`。
 
@@ -67,15 +74,25 @@
 6. 启动后端（cloud 10 个模块 / single 1 个 `run` 模块）、启动前端并打开浏览器（**问用户**前端地址）；等用户回复验证完毕。
 7. 关闭本次启动的全部后端与前端进程；不动用户中间件；运行期被写入的受控文件（如 `_ini/sqlite/taybct.db`）问用户是否还原/提交。
 
-## 阶段 4：Archetype（cloud / single，问用户是否发布）
+## 阶段 4：Archetype（cloud / single，问用户是否发布；两种模式都执行本地生成与验证）
 
 1. 确认 `archetype.properties`（`archetype.groupId`、`archetype.artifactId`、`archetype.version`、`excludePatterns` 排除 `logs/**`、`target/**`、`**/target/**`、`build/**`、`**/build/**`、`.gradle/**`、`**/.gradle/**`、`**/.idea/**`、`**/*.iml`、`out/**`、`temp/**`、`files/**`、`assets/**`、`.taybct/**`、`__pycache__/**`、`**/__pycache__/**`、`**/*.pyc`；保留 `_ini/**`）。`assets/` 为 README 截图，已迁文档站，不入模板；`.taybct/` 为本地运行状态；`__pycache__` 为运行 `taybct.py` 产生的 Python 缓存，`archetype_postprocess.py` 的 `NON_SHIPPING` 也会兜底清理。
 2. 生成：`mvn -o -B clean archetype:create-from-project -Darchetype.properties=./archetype.properties`。
 3. 后处理：`python <skill>/scripts/archetype_postprocess.py cloud --repo <repo>`（single 同理），校验无 `${...}` 残留、`gradle.properties`/`settings.gradle`/`archetype-metadata.xml` 正确。脚本先执行 `clean_non_shipping()` 删除模板根目录的 `.gradle/`/`build/`/`target/`/`assets/`（`verify()` 会拦残留），`verify()` 内含 `verify_version_contract()` 规约门禁：模板根 pom 版本属性上限 12 个、依赖正文不得再显式写 `<version>${xxx.version}</version>`、BOM import 必须存在；模板根目录 `AGENTS.md` / `llms.txt` 必须存在、非空且保持原文（不被 Velocity 改写）；`spec/` 三件套（`framework-spec.json`、`compatibility-matrix.yaml`、`changelog.json`）必须存在、与仓库源文件逐字节一致且 `scaffold`/`version`/`baseline`/`current` 与根 pom 一致（`verify_spec_contract()`）；不通过即退出非 0，说明源头（cloud / single 根 pom + gradle.properties + AI 规约文件或 spec 三件套）改漏或版本未同步，先回源头修复再重新生成。
-4. 本地签名安装：`mvn -o -B clean install`（`-Denv.MAVEN_GPG_PASSPHRASE="$GPG_PASSPHRASE"`），`gpg --verify` 为 `Good signature` 且 issuer 为主密钥。
+4. 本地安装：正式发线上用 `mvn -o -B clean install`（`-Denv.MAVEN_GPG_PASSPHRASE="$GPG_PASSPHRASE"`），`gpg --verify` 为 `Good signature` 且 issuer 为主密钥；**仅本地测试**可 `mvn -o -B clean install -DskipTests -Dgpg.skip=true`，跳过 GPG 校验，只需产物安装到本地仓库（`localRepository`，如 `D:/data/maven/repo`）。
 5. 用本地 catalog 生成示例项目（到临时目录，如 `D:/dev/projects/demo`），构建全部模块、按阶段 3 方式启动、前端验证，**用户确认后**关闭。构建后在示例项目根执行 `python taybct.py verify`（应 6/6 通过：规约文件、AI 规约、同包同名检查、版本一致、compose 与兼容矩阵、证书密钥已轮换；首次 `init` 会自动调用 `GenKeys#rotate` 并重置 `sys_user` 密码为 `123456`，需确认示例项目能完成轮换且后续启动登录正常）与 `python check-class-override.py`（应返回 0，命中即说明模板或示例把业务类写进了 `io.github.taybct.tool.*` 等框架实现包或复制了框架补丁类）。
 
-## 阶段 5：Maven 中央仓库（AI 不 publish）
+## 本地测试模式收尾（替代阶段 5–9，仅 local 模式）
+
+阶段 4 完成后执行以下收尾，然后结束：
+
+1. 核对本地 Maven 仓库产物（`~/.m2/settings.xml` 的 `localRepository`，如 `D:/data/maven/repo`）：tools 全部模块 + BOM、cloud/single 各模块、archetype 均为目标版本。
+2. 用 `spring-taybct-init` 技能或 `scripts/create_project.py` 生成示例项目（`--project cloud|single --mode archetype --archetype-version <version>`），依次执行 `python taybct.py init`（自动轮换密钥、端口重映射、中间件就绪）→ `python taybct.py run`（构建并启动）→ `python taybct.py verify`（应 6/6 通过）；需要前端时按阶段 3 方式由用户给地址并验证。
+3. 停止本次 `run` 启动的全部进程；停止并移除本次测试启动的中间件容器（不要动用户自有的容器）；临时目录可保留或清理并告知用户。
+4. 汇报：版本号、本地产物坐标与路径、示例项目验证结果（init/run/verify、关键 HTTP 探测）、遗留项（未提交/未推送/未上传 Central）。
+5. **禁止**执行：`git commit` / `git push` / tag、Maven Central 上传与 publish、Gitee/GitHub/GitCode Release、发布日志草稿、博客更新。
+
+## 阶段 5：Maven 中央仓库（仅正式发线上模式；AI 不 publish）
 
 1. 上传（先确认 `deploymentId` 成功后停下）：
    - tools：
@@ -100,7 +117,7 @@
 3. **把 deploymentId、校验结论交给用户，等用户确认是否 publish**（用户可自己在 Central Portal 点 Publish，或明确指示后调用 `POST https://central.sonatype.com/api/v1/publisher/deployment/{id}`，Basic Auth 取 `~/.m2/settings.xml` server `taybct`）。
 4. 轮询 `https://repo1.maven.org/maven2/io/github/taybct/<artifact>/<version>/`：`pom`、`jar`、`sources`、`javadoc`、`.asc` 等全部 200；下载 `.jar`/`.pom` 做 `gpg --verify`；`maven-metadata.xml` 的 `<latest>`/`<release>` 为新版本。
 
-## 阶段 6：提交、tag、推送
+## 阶段 6：提交、tag、推送（仅正式发线上模式）
 
 1. 提交发布改动（`build(release): ...` 风格）；不创建任何发布日志文件。
 2. **问用户**推哪些项目/远端后推送分支：
@@ -113,7 +130,7 @@
    git push <发版远端> <version>   # tools 推三个远端；cloud/single 只推各自的三个发版远端；origin 不推 tag
    ```
 
-## 阶段 7：各平台 Release
+## 阶段 7：各平台 Release（仅正式发线上模式）
 
 见 `references/releases-and-blog.md`。要点：
 
@@ -122,14 +139,14 @@
 - GitCode 必须带 `release_status=latest`，或在创建后 PATCH 补齐全部字段并设 latest。
 - 核验：三平台 `/releases/latest` 指向新版本；正文与草稿一致；页面 200；GitCode 旧版本状态降为 `none`。
 
-## 阶段 8：博客发布日志
+## 阶段 8：博客发布日志（仅正式发线上模式）
 
 见 `references/releases-and-blog.md`。要点：
 
 - 新建 `D:/dev/projects/gitee/mangocrisp/src/code/taybct/3.5.x/release/<version>.md`；frontmatter 仿旧版；`order` 与 `dir.order` 新版本递减；开头版本基线按各仓库实际 `gradle.properties` 写。
 - 本地 `pnpm run docs:build` 通过 → 提交推 `origin`、`gitcode`、`github` 三端 `main` → 等 GitHub Actions「部署文档」与「pages build and deployment」成功 → 验证线上页面 200 与关键内容。
 
-## 阶段 9：收尾
+## 阶段 9：收尾（仅正式发线上模式；本地测试模式见“本地测试模式收尾”）
 
 1. 更新 `release-record.md`（或等价记录）与项目记忆。
 2. 检查并清理环境：`~/.jreleaser/config.toml` 的 GitHub token / Central 凭据是否与当前有效值一致（保留备份）；GPG 环境变量与 `gpg.keyname`；本地 Nacos 的 `application.version`；临时脚本/临时文件。

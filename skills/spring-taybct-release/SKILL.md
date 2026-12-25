@@ -1,12 +1,21 @@
 ---
 name: spring-taybct-release
-description: This skill should be used when the user wants to release a new version of the taybct framework projects (spring-taybct-tools / spring-taybct-cloud / spring-taybct-single) — 发版、版本发布、升级版本号、发布到 Maven 中央仓库、生成并发布 Maven archetype、给远端仓库打 tag 与写 Release 发布日志、同步更新 mangocrisp 博客发布日志。仅适用于 taybct 系列项目；不适用于普通项目发版、许可证合规（用 license-compliance）、单独创建 Spring Boot 脚手架（用 spring-boot-maven-archetype）。
+description: This skill should be used when the user wants to release a new version of the taybct framework projects (spring-taybct-tools / spring-taybct-cloud / spring-taybct-single) — 发版、版本发布、升级版本号、本地发布/本地测试、发布到 Maven 中央仓库、生成并发布 Maven archetype、给远端仓库打 tag 与写 Release 发布日志、同步更新 mangocrisp 博客发布日志。发布前先询问是“正式发线上”还是“仅本地测试”：本地测试只做版本号、本地安装与本地验证，不推远端、不上传 Central、不写 Release/博客日志。仅适用于 taybct 系列项目；不适用于普通项目发版、许可证合规（用 license-compliance）、单独创建 Spring Boot 脚手架（用 spring-boot-maven-archetype）。
 agent_created: true
 ---
 
 # Spring-Taybct 版本发布
 
-把 taybct 框架的一个版本从分支收口一直发布到 Maven 中央仓库、Git 远端 Release 与博客发布日志的完整流程。
+把 taybct 框架的一个版本从分支收口一直发布到 Maven 中央仓库、Git 远端 Release 与博客发布日志的完整流程；同时支持**仅本地测试**的轻量模式（只升级版本号、本地安装、本地验证，不推远端、不上传 Central、不写文档与日志）。
+
+## 发布模式（阶段 0 必问）
+
+| 模式 | 做什么 | 不做什么 |
+|---|---|---|
+| **仅本地测试（local）** | 阶段 0–2 确认范围/版本号/同步版本 → 阶段 3 本地安装与验证（tools `publishToMavenLocal`、cloud/single `mvn install`）→ 阶段 4 archetype 本地安装（可 `-Dgpg.skip=true`）与示例项目 `init / run / verify` → 交付本地验证结果 | 不推送任何分支/tag 到远端；不上传 Maven 中央仓库；不创建 Gitee/GitHub/GitCode Release；不写发布日志/博客；默认不提交（如需本地 commit 另行问用户） |
+| **正式发线上（online）** | 阶段 0–9 全流程：本地测试 → 中央仓库上传与校验 → 提交/推送/tag → 三平台 Release → 博客发布日志 → 收尾 | —— |
+
+> 本地测试模式不是“删步骤”，而是**止步于阶段 4**：阶段 5–9 以及发布日志、博客、Release 全部跳过；验证通过后停在该版本号的本地产物上，等用户决定何时正式发线上。
 
 ## 适用范围
 
@@ -17,28 +26,38 @@ agent_created: true
 
 ## 红线（必须遵守，优先级高于流程效率）
 
-1. **发布顺序**：`tools` 先发，`cloud` / `single` 都依赖它；`cloud` 与 `single` 相互独立，**是否发布由用户决定**（single 可能暂不发布，流程仍保留其步骤）。
-2. **版本号先问用户**：默认“当前小版本 +1”；Maven（pom.xml）与 Gradle（gradle.properties）两套构建版本必须统一；发现版本/依赖作用域冲突先问用户，不自行决定。
-3. **合并分支先问用户**：列出本地与远端全部分支及合并状态后询问要合并哪些；AI 不得自行合并或变基。
-4. **未跟踪文件先问用户**：不得自行提交、删除或忽略；缺少 `pom.xml` / `build.gradle` 的模块先问是否补齐。
-5. **发布期间不推远端**：分支合并、版本修改、运行验证修复等所有改动在发布完成或用户指示前都不 push；**推送前必须先问用户要推 tools / cloud / single 中的哪几个**。
-6. **AI 严禁自行 publish 到 Maven 中央仓库**：只做上传 + 校验，把 `deploymentId` 与校验结果告知用户，等用户明确指示才触发 publish。
-7. **本地测试前先问环境**：Nacos（cloud 必须）→ Redis（必须）→ 数据库（默认 SQLite；若用 PostgreSQL 需先问是否转换为 sqlite）→ RabbitMQ（可选）；由 AI 自行验证连通，不依赖用户口头确认。前端地址**每次由用户现给**，AI 启动并打开浏览器，用户回复验证完毕后才进入下一步；验证后关闭本次启动的全部前后端，不动用户自有的 Nacos / Redis / PG / RabbitMQ。
-8. **发布日志不写入仓库文件**（禁止 `docs/releases/*.md`）：只写在远端仓库的 **Releases** 页面；tag 用版本号、annotated tag、message 为日志正文；中英对照；`Commit` 字段写 tag 指向的提交，或把字段改名为「基线提交 / Code Baseline」。
-9. **`origin`（gitee `taybct/spring-taybct`）不发布 Releases、不打版本 tag**；发布日志只同步到各发版仓库（tools：gitee/github/gitcode 的 `spring-taybct-tools`；cloud：`origin-cloud`/`github-cloud`/`gitcode-cloud`；single：`origin-single`/`github-single`/`gitcode-single`）。
-10. **GitCode 建 Release 必须带 `release_status=latest`**，否则“最新发布”仍指向上一个版本。
-11. **发布 cloud archetype 前必须重新导出 Nacos 配置**到 `spring-taybct-cloud/_ini/nacos/nacos-config.zip` 并提交，否则 archetype 会携带旧配置。
-12. **如实报告**：任何一步失败（构建、启动、上传、校验、Actions）都说明失败阶段与原因，不要把未验证的产物描述为已验证。
+1. **先问发布模式**：阶段 0 第一个问题固定是“本次正式发线上，还是仅本地测试？”。未得到明确回答前不得 push、不得上传 Maven 中央仓库、不得创建 tag/Release、不得写发布日志或博客。
+   - **仅本地测试**：只做版本号、本地安装（tools `publishToMavenLocal`；cloud/single `mvn -o -B clean install -DskipTests -Dgpg.skip=true`；archetype 本地安装可 `-Dgpg.skip=true`）、生成示例项目并 `init / run / verify` 验证；**不**推送远端分支/tag、**不**上传 Central、**不**写 Release/博客/发布日志、**默认不提交**（本地 commit 需另行问用户）。凭据/GPG 缺失不阻塞本地模式。
+   - **正式发线上**：才执行阶段 5–9、提交推送、tag、三平台 Release、发布日志与博客，均按后续红线执行。
+2. **发布顺序**：`tools` 先发，`cloud` / `single` 都依赖它；`cloud` 与 `single` 相互独立，**是否发布由用户决定**（single 可能暂不发布，流程仍保留其步骤）。
+3. **版本号先问用户**：默认“当前小版本 +1”；Maven（pom.xml）与 Gradle（gradle.properties）两套构建版本必须统一；发现版本/依赖作用域冲突先问用户，不自行决定。
+4. **合并分支先问用户**：列出本地与远端全部分支及合并状态后询问要合并哪些；AI 不得自行合并或变基。
+5. **未跟踪文件先问用户**：不得自行提交、删除或忽略；缺少 `pom.xml` / `build.gradle` 的模块先问是否补齐。
+6. **发布期间不推远端**：分支合并、版本修改、运行验证修复等所有改动在发布完成或用户指示前都不 push；**推送前必须先问用户要推 tools / cloud / single 中的哪几个**（仅正式发线上模式适用）。
+7. **AI 严禁自行 publish 到 Maven 中央仓库**：只做上传 + 校验，把 `deploymentId` 与校验结果告知用户，等用户明确指示才触发 publish。
+8. **本地测试前先问环境**：Nacos（cloud 必须）→ Redis（必须）→ 数据库（默认 SQLite；若用 PostgreSQL 需先问是否转换为 sqlite）→ RabbitMQ（可选）；由 AI 自行验证连通，不依赖用户口头确认。前端地址**每次由用户现给**，AI 启动并打开浏览器，用户回复验证完毕后才进入下一步；验证后关闭本次启动的全部前后端，不动用户自有的 Nacos / Redis / PG / RabbitMQ。
+9. **发布日志不写入仓库文件**（禁止 `docs/releases/*.md`）：只写在远端仓库的 **Releases** 页面；tag 用版本号、annotated tag、message 为日志正文；中英对照；`Commit` 字段写 tag 指向的提交，或把字段改名为「基线提交 / Code Baseline」。仅正式发线上模式需要。
+10. **`origin`（gitee `taybct/spring-taybct`）不发布 Releases、不打版本 tag**；发布日志只同步到各发版仓库（tools：gitee/github/gitcode 的 `spring-taybct-tools`；cloud：`origin-cloud`/`github-cloud`/`gitcode-cloud`；single：`origin-single`/`github-single`/`gitcode-single`）。
+11. **GitCode 建 Release 必须带 `release_status=latest`**，否则“最新发布”仍指向上一个版本。
+12. **发布 cloud archetype 前必须重新导出 Nacos 配置**到 `spring-taybct-cloud/_ini/nacos/nacos-config.zip` 并提交，否则 archetype 会携带旧配置。
+13. **如实报告**：任何一步失败（构建、启动、上传、校验、Actions）都说明失败阶段与原因，不要把未验证的产物描述为已验证。
 
 ## 发布流程总览
 
 | 阶段 | 内容 | 关键产物 / 判定 | 详见 |
 |---|---|---|---|
-| 0 | 发布前确认：范围、顺序、版本号、凭据与环境 | 用户确认版本号；令牌、GPG、Maven settings 可用 | `references/release-steps.md` §0 |
+| 0 | 发布前确认：**先问发布模式（仅本地测试 / 正式发线上）**、范围、顺序、版本号、凭据与环境 | 用户明确模式与版本号 | `references/release-steps.md` §0 |
 | 1 | 分支收口：fetch、列分支、合并、未跟踪文件 | 用户指定合并哪些分支 | §1 |
 | 2 | 版本号与 Maven/Gradle 双构建同步 | `check-version-sync.py` 通过 | §2 |
 | 3 | 本地测试：tools 本地发布、cloud/single 编译、pgsql→sqlite、Nacos 导出、启动前后端并让用户验证 | 用户回复“验证完毕” | §3、`references/local-testing.md` |
-| 4 | Archetype 生成、后处理、本地签名安装、示例项目验证 | 无 `${...}` 残留；示例可启动 | §4、`references/archetype-and-central.md` |
+| 4 | Archetype 生成、后处理、本地安装、示例项目验证（本地模式可用 `-Dgpg.skip=true`） | 无 `${...}` 残留；示例 `init/run/verify` 通过 | §4、`references/archetype-and-central.md` |
+
+**仅本地测试模式到此结束**：交付版本号、本地产物坐标（本地 Maven 仓库路径）、示例项目验证结果；不提交、不推送、不上传 Central、不写发布日志/博客。
+
+**正式发线上模式继续**：
+
+| 阶段 | 内容 | 关键产物 / 判定 | 详见 |
+|---|---|---|---|
 | 5 | Maven 中央仓库上传 + 校验，等用户 publish，轮询上线 | deploymentId 交用户；repo1 可查 | §5、`references/archetype-and-central.md` |
 | 6 | 提交、打 annotated tag、按用户指定推送分支与 tag | 三个发版仓库 tag 就位 | §6 |
 | 7 | 写中英对照发布日志并创建各平台 Release | 三平台 latest = 新版本 | §7、`references/releases-and-blog.md` |
@@ -82,6 +101,7 @@ agent_created: true
 
 ## 约束
 
-- 阶段 0–5 全部通过前不要提交推送；提交前确认没有把发布日志写成仓库文件。
+- **本地测试模式**：只到阶段 4，不提交、不推送、不上传 Central、不写 Release/博客/发布日志；凭据/GPG 缺失不阻塞。
+- **正式发线上模式**：阶段 0–5 全部通过前不要提交推送；提交前确认没有把发布日志写成仓库文件。
 - 所有 API 令牌、密码只从环境变量或用户配置文件读取，不写入仓库、不在输出中回显明文。
-- 面向用户汇报时给出：版本号、产物坐标、deploymentId、tag/Release 链接、验证结果与遗留项。
+- 面向用户汇报时给出：发布模式、版本号、产物坐标（本地或 Central）、deploymentId（线上）、tag/Release 链接（线上）、验证结果与遗留项。

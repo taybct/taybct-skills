@@ -1,5 +1,8 @@
 # 发布日志、tag、Release 与博客
 
+> 仅正式发线上模式使用本文件。仅本地测试模式不写发布日志、不建 tag/Release、不改博客（见 `release-steps.md` 的“本地测试模式收尾”）。
+
+
 ## 1. 发布日志（中英对照，不入库）
 
 - 只在工作区写草稿：`<工作区>/tmp/release-notes/<project>-<version>.md`（**禁止**在仓库创建 `docs/releases/*.md` 等文件）。

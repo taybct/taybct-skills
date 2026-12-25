@@ -1,5 +1,8 @@
 # Archetype 生成与 Maven 中央仓库发布
 
+> 仅本地测试模式：archetype 安装到本地仓库可用 `mvn -o -B clean install -DskipTests -Dgpg.skip=true`，不需要 GPG 签名与 Central 上传/校验；只有正式发线上模式才执行签名与本文件的 Central 上传步骤。
+
+
 ## 1. 生成前的准备
 
 - 目标版本已写入 `archetype.properties`（`archetype.groupId=io.github.taybct`、`archetype.artifactId=spring-taybct-<cloud|single>-archetype`、`archetype.version=<version>`）。
