@@ -9,6 +9,7 @@ taybct 的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能
 
 | 技能 | 作用 | 典型触发场景 | 入口 |
 |------|------|--------------|------|
+| [java-doc-checker](./skills/java-doc-checker/SKILL.md) | JavaDoc 生成检查与修复（注释/注解/HTML/引用/编码/构建配置）：只读检查 → 新建修复分支 → 分支内修复与验证 → 同步远端基线 → 合并回基线分支 | 检查或修复 JavaDoc 生成报错与警告、doclint 报错、@param/@return/@throws 缺失、HTML 标签不闭合、@link/@see 引用失效、注解与文档冲突、中文乱码 | `skills/java-doc-checker/` |
 | [license-compliance](./skills/license-compliance/SKILL.md) | 开源许可证与版权合规审计、修复（LICENSE / NOTICE / 源码文件头 / 复制代码归属 / THIRD-PARTY / 打包产物许可） | 检查或修复项目的 LICENSE、版权声明、Apache 2.0 规范、NOTICE、THIRD-PARTY 清单、版权链接与开发者邮箱统一（口语里说的“版本问题”也算） | `skills/license-compliance/` |
 | [spring-boot-maven-archetype](./skills/spring-boot-maven-archetype/SKILL.md) | 通过 Maven Archetype 脚手架创建可运行的 Spring Boot 工程 | 新建 Spring Boot 项目 / 生成工程骨架 / `mvn archetype:generate` / 指定 groupId、包名、Java 与 Spring Boot 版本 | `skills/spring-boot-maven-archetype/` |
 | [spring-taybct-init](./skills/spring-taybct-init/SKILL.md) | spring-taybct 项目初始化与本地启动闭环：按需安装 Docker、JDK 21、Python、Git、Maven、Node；选择 cloud（微服务）/ single（单体）、源码来源（Gitee 克隆保留更新源 / Maven archetype 生成）与框架版本（默认最新，可选历史版本如 3.5.5）；接入本地前端文件夹；执行 init → run → verify | 初始化 taybct 项目 / 本地启动 cloud 或 single / 从零安装 Docker 与 Java 环境 / 用 archetype 生成 taybct 项目 / 用指定版本初始化 / 启动前端并跑通 verify | `skills/spring-taybct-init/` |
@@ -25,6 +26,14 @@ taybct-skills/
 ├── NOTICE                          # 版权与许可声明
 ├── .gitignore
 └── skills/
+    ├── java-doc-checker/
+    │   ├── SKILL.md                # 技能入口（红线、检查与修复分支流程）
+    │   ├── scripts/
+    │   │   ├── run_javadoc_check.py # JavaDoc 生成检查与诊断报告（Markdown/JSON）
+    │   │   └── git_flow.py          # 基线推断、建分支/同步远端/合并回基线辅助
+    │   └── references/
+    │       ├── javadoc-diagnostics.md # 注释/注解/编码/构建配置问题分类与修复手册
+    │       └── branch-policy.md       # 基线分支映射、分支命名与合并规约
     ├── license-compliance/
     │   ├── SKILL.md                # 技能入口（front matter + 工作流程）
     │   ├── scripts/
