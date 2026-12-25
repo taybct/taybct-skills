@@ -49,6 +49,16 @@
 | package.json 的 `dev` 脚本在 Windows 失败 | 前置环境变量语法 cmd 不识别 | 直接在 bash 中 `NODE_OPTIONS=... ./node_modules/.bin/vite` |
 | 接口 401 | 网关可达但未登录 | 属正常，交用户在页面登录验证 |
 
+## 阶段 1.5 合规与 JavaDoc 门禁
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 源码文件头重复或版权链接不一致 | 未按统一模板补头、全局替换误伤 | 用 `license-compliance/scripts/apply_headers.py --dry-run` 预览；全局替换排除二进制文件，详见 `compliance-gates.md` |
+| `THIRD-PARTY.txt` 构建时被自动改写 | `license-maven-plugin` 绑定了默认构建 | 移除 `<executions>`，改为显式 `mvn license:aggregate-add-third-party` |
+| 出现 LGPL/GPL/AGPL/EPL/MPL 依赖或复制代码头冲突 | 与主许可证 Apache 2.0 不兼容 | 立即停下报告，由用户决定保留原头登记 / 重写 / 删除，禁止私自改头 |
+| JavaDoc 报 `@param`/HTML/`@link` 或编码错误 | 注释不规范或 Windows 中文编码不一致 | 按 `java-doc-checker` 修复注释与编码配置；禁止 `-Xdoclint:none` 屏蔽，详见 `compliance-gates.md` |
+| 修复门禁问题后基线分支被直接改动 | 未从基线新建修复分支 | 先 `git checkout -b fix/...` 从基线切出，合并远端最新基线后再合回；发布期间不 push |
+
 ## 其他
 
 - Git Bash 的 `/tmp/xxx` 与 Windows Python 路径不一致：传给 Python 前用 `cygpath -w` 转换，或直接用工作区内路径。

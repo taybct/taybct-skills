@@ -1,6 +1,6 @@
 ---
 name: spring-taybct-release
-description: This skill should be used when the user wants to release a new version of the taybct framework projects (spring-taybct-tools / spring-taybct-cloud / spring-taybct-single) — 发版、版本发布、升级版本号、本地发布/本地测试、发布到 Maven 中央仓库、生成并发布 Maven archetype、给远端仓库打 tag 与写 Release 发布日志、同步更新 mangocrisp 博客发布日志。发布前先询问是“正式发线上”还是“仅本地测试”：本地测试只做版本号、本地安装与本地验证，不推远端、不上传 Central、不写 Release/博客日志。仅适用于 taybct 系列项目；不适用于普通项目发版、许可证合规（用 license-compliance）、单独创建 Spring Boot 脚手架（用 spring-boot-maven-archetype）。
+description: This skill should be used when the user wants to release a new version of the taybct framework projects (spring-taybct-tools / spring-taybct-cloud / spring-taybct-single) — 发版、版本发布、升级版本号、本地发布/本地测试、发布到 Maven 中央仓库、生成并发布 Maven archetype、给远端仓库打 tag 与写 Release 发布日志、同步更新 mangocrisp 博客发布日志。发布前先询问是“正式发线上”还是“仅本地测试”：本地测试只做版本号、本地安装与本地验证，不推远端、不上传 Central、不写 Release/博客日志。分支整理合并后必须执行开源协议合规与 JavaDoc 两道检查门禁（复用 license-compliance 与 java-doc-checker 技能）。仅适用于 taybct 系列项目；不适用于普通项目发版、独立的许可证合规修复（用 license-compliance）、独立的 JavaDoc 修复（用 java-doc-checker）、单独创建 Spring Boot 脚手架（用 spring-boot-maven-archetype）。
 agent_created: true
 ---
 
@@ -12,15 +12,16 @@ agent_created: true
 
 | 模式 | 做什么 | 不做什么 |
 |---|---|---|
-| **仅本地测试（local）** | 阶段 0–2 确认范围/版本号/同步版本 → 阶段 3 本地安装与验证（tools `publishToMavenLocal`、cloud/single `mvn install`）→ 阶段 4 archetype 本地安装（可 `-Dgpg.skip=true`）与示例项目 `init / run / verify` → 交付本地验证结果 | 不推送任何分支/tag 到远端；不上传 Maven 中央仓库；不创建 Gitee/GitHub/GitCode Release；不写发布日志/博客；默认不提交（如需本地 commit 另行问用户） |
+| **仅本地测试（local）** | 阶段 0–2 确认范围/版本号/同步版本 → 阶段 1.5 开源协议与 JavaDoc 检查门禁 → 阶段 3 本地安装与验证（tools `publishToMavenLocal`、cloud/single `mvn install`）→ 阶段 4 archetype 本地安装（可 `-Dgpg.skip=true`）与示例项目 `init / run / verify` → 交付本地验证结果 | 不推送任何分支/tag 到远端；不上传 Maven 中央仓库；不创建 Gitee/GitHub/GitCode Release；不写发布日志/博客；默认不提交（如需本地 commit 另行问用户） |
 | **正式发线上（online）** | 阶段 0–9 全流程：本地测试 → 中央仓库上传与校验 → 提交/推送/tag → 三平台 Release → 博客发布日志 → 收尾 | —— |
 
 > 本地测试模式不是“删步骤”，而是**止步于阶段 4**：阶段 5–9 以及发布日志、博客、Release 全部跳过；验证通过后停在该版本号的本地产物上，等用户决定何时正式发线上。
 
 ## 适用范围
 
-- **适用**：taybct 框架 `spring-taybct-tools`、`spring-taybct-cloud`、`spring-taybct-single` 的版本发布与补发（含 archetype、tag、Release、博客日志）。
-- **不适用**：许可证合规修复（用 `license-compliance`）；新建普通 Spring Boot 工程（用 `spring-boot-maven-archetype`）；`spring-taybct` 不再发版，只作 cloud / single 的共同主载体。
+- **适用**：taybct 框架 `spring-taybct-tools`、`spring-taybct-cloud`、`spring-taybct-single` 的版本发布与补发（含分支收口后的开源协议合规与 JavaDoc 门禁、archetype、tag、Release、博客日志）。
+- **不适用**：独立的许可证合规修复（用 `license-compliance`）、独立的 JavaDoc 修复（用 `java-doc-checker`）；新建普通 Spring Boot 工程（用 `spring-boot-maven-archetype`）；`spring-taybct` 不再发版，只作 cloud / single 的共同主载体。
+- 阶段 1.5 复用 `license-compliance` 与 `java-doc-checker` 两个技能的检查脚本与判定标准，不重复实现；发版中涉及大规模合规/文档修复时，可切到对应技能按完整流程执行后再回到本流程。
 - 仓库路径、远端映射、模块端口等固定信息见 `references/project-matrix.md`。
 - 按阶段推进，每个阶段先向用户确认需要确认的事项（见红线），不要跳步。
 
@@ -41,6 +42,7 @@ agent_created: true
 11. **GitCode 建 Release 必须带 `release_status=latest`**，否则“最新发布”仍指向上一个版本。
 12. **发布 cloud archetype 前必须重新导出 Nacos 配置**到 `spring-taybct-cloud/_ini/nacos/nacos-config.zip` 并提交，否则 archetype 会携带旧配置。
 13. **如实报告**：任何一步失败（构建、启动、上传、校验、Actions）都说明失败阶段与原因，不要把未验证的产物描述为已验证。
+14. **分支收口后必过合规与 JavaDoc 门禁（阶段 1.5）**：合并完成后必须检查开源协议配置（LICENSE / NOTICE / 统一文件头 / 第三方依赖声明 `THIRD-PARTY.txt` / 打包附带许可 / 许可证兼容性）与 JavaDoc 生成（error 清零、warning 逐项处理或说明），两种发布模式都执行；FAIL / `[ERROR]` 不得带进后续构建与发版。需修复时执行两技能的分支规约：**先从发布基线新建本地修复分支**（tools `dev`、cloud `cloud`、single `single`），在本地合并远端基线最新代码并确认无冲突后再合并回发布分支；不得直接在基线分支改、不得 `-Xdoclint:none` 屏蔽、不得覆盖/改写第三方版权头、不得对二进制文件做文本替换；发布期间仍不 push，推送按阶段 6 统一询问用户。
 
 ## 发布流程总览
 
@@ -48,6 +50,7 @@ agent_created: true
 |---|---|---|---|
 | 0 | 发布前确认：**先问发布模式（仅本地测试 / 正式发线上）**、范围、顺序、版本号、凭据与环境 | 用户明确模式与版本号 | `references/release-steps.md` §0 |
 | 1 | 分支收口：fetch、列分支、合并、未跟踪文件 | 用户指定合并哪些分支 | §1 |
+| **1.5** | **发布前合规与文档门禁**：开源协议配置（LICENSE / NOTICE / 统一文件头 / THIRD-PARTY / 打包许可）、JavaDoc 生成检查；有问题按对应技能新建修复分支处理 | 合规 FAIL 清零、JavaDoc error 清零、warning 逐项确认 | §1.5、`references/compliance-gates.md` |
 | 2 | 版本号与 Maven/Gradle 双构建同步 | `check-version-sync.py` 通过 | §2 |
 | 3 | 本地测试：tools 本地发布、cloud/single 编译、pgsql→sqlite、Nacos 导出、启动前后端并让用户验证 | 用户回复“验证完毕” | §3、`references/local-testing.md` |
 | 4 | Archetype 生成、后处理、本地安装、示例项目验证（本地模式可用 `-Dgpg.skip=true`） | 无 `${...}` 残留；示例 `init/run/verify` 通过 | §4、`references/archetype-and-central.md` |
@@ -92,7 +95,8 @@ agent_created: true
 
 | 文档 | 内容 |
 |---|---|
-| `references/release-steps.md` | 阶段 0–9 的逐步操作、命令与判定标准 |
+| `references/release-steps.md` | 阶段 0–9（含 1.5）的逐步操作、命令与判定标准 |
+| `references/compliance-gates.md` | 阶段 1.5 开源协议与 JavaDoc 门禁细则（复用 `license-compliance` / `java-doc-checker`） |
 | `references/project-matrix.md` | 仓库 / 远端 / 分支 / 模块 / 端口 / 坐标 / archetype 命名等固定信息 |
 | `references/local-testing.md` | 环境探测、Nacos 导出、pgsql→sqlite、cloud/single/示例项目启动与关闭、前端处理 |
 | `references/archetype-and-central.md` | archetype 生成到示例验证、GPG 签名、Central 上传/等待 publish/上线核验 |
@@ -101,7 +105,7 @@ agent_created: true
 
 ## 约束
 
-- **本地测试模式**：只到阶段 4，不提交、不推送、不上传 Central、不写 Release/博客/发布日志；凭据/GPG 缺失不阻塞。
-- **正式发线上模式**：阶段 0–5 全部通过前不要提交推送；提交前确认没有把发布日志写成仓库文件。
+- **本地测试模式**：只到阶段 4（含阶段 1.5 只读检查），不提交、不推送、不上传 Central、不写 Release/博客/发布日志；凭据/GPG 缺失不阻塞。
+- **正式发线上模式**：阶段 0–5（含阶段 1.5 门禁）全部通过前不要提交推送；提交前确认没有把发布日志写成仓库文件。
 - 所有 API 令牌、密码只从环境变量或用户配置文件读取，不写入仓库、不在输出中回显明文。
 - 面向用户汇报时给出：发布模式、版本号、产物坐标（本地或 Central）、deploymentId（线上）、tag/Release 链接（线上）、验证结果与遗留项。

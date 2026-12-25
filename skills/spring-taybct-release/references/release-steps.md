@@ -1,4 +1,4 @@
-# 发布步骤详解（阶段 0–9）
+# 发布步骤详解（阶段 0–9，含阶段 1.5 合规门禁）
 
 按顺序执行。标注「问用户」的地方必须先停下来获取用户确认；标注「必备」的步骤不能省略。
 
@@ -6,7 +6,7 @@
 
 0. **发布模式（第一个问题，问用户）**
    - 先问用户本次是 **仅本地测试（local）** 还是 **正式发线上（online）**；未明确前不执行任何提交/推送/上传/Release/日志动作。
-   - **仅本地测试**：只执行阶段 0–4（版本号/同步版本 → 本地安装 → archetype 本地安装 → 示例项目 `init / run / verify`），然后按“本地测试模式收尾（替代阶段 5–9）”交付并停止。不需要 GPG、Central 凭据或 Git 平台令牌；不写发布日志、不建 tag/Release、不改博客；**默认不 commit**（本地提交需另行问用户）。
+   - **仅本地测试**：只执行阶段 0–4（版本号/同步版本 → 阶段 1.5 合规与 JavaDoc 只读检查 → 本地安装 → archetype 本地安装 → 示例项目 `init / run / verify`），然后按“本地测试模式收尾（替代阶段 5–9）”交付并停止。不需要 GPG、Central 凭据或 Git 平台令牌；不写发布日志、不建 tag/Release、不改博客；**默认不 commit**（本地提交需另行问用户）。
    - **正式发线上**：阶段 0–9 全流程，阶段 5–9 及发布日志/博客才生效。
    - 若用户先选了正式发线上、后来改为本地测试，只回退到阶段 4 收尾，已产生的本地改动保留、不推送。
 
@@ -36,6 +36,33 @@
 2. **问用户**要合并哪些分支到发布分支（tools：`dev`→`main`；cloud：`cloud`；single：`single`）。不要纳入仍在开发的分支、历史维护线（2.7.x / 3.2.x）。
 3. 合并时优先 `git merge --ff-only <branch>`；不能快进再问用户用 merge 还是 rebase。
 4. 列出未跟踪文件并**问用户**处理方式；默认不动。**禁止** `git add -A`。
+
+## 阶段 1.5：发布前开源协议与 JavaDoc 门禁（分支收口后立即执行，两种模式都做）
+
+> 细则、命令清单与判定标准见 `references/compliance-gates.md`；本阶段复用 `license-compliance` 与 `java-doc-checker` 两个技能，不另起一套检查逻辑。
+
+1. **开源协议合规检查（复用 `license-compliance`）** — 对本次要发布的所有仓库（tools / cloud / single 中已选项目）执行只读审计：
+   ```bash
+   python <license-compliance>/scripts/audit_license.py --repo <repo> \
+       --holder "taybct (https://github.com/taybct)" \
+       --out <工作区>/license-audit-report.md --json-out <工作区>/license-audit-report.json [--check-jars]
+   ```
+   - 覆盖项：根目录 `LICENSE` 完整 Apache 2.0、统一源码文件头、`NOTICE` 版本与根 pom 一致、`THIRD-PARTY.txt` 第三方依赖声明（含 `Unknown license` 排查）、jar 打包附带 `META-INF/LICENSE` 与 `META-INF/NOTICE`、复制源码的原始版权头与 `docs/modifications.md`、LGPL/GPL/AGPL/EPL/MPL 兼容性。
+   - **判定**：FAIL 清零；WARN / INFO 逐项向用户说明并确认；发现 LGPL/GPL 等不兼容依赖或复制代码头冲突时**立即停下报告**，由用户决定保留原头并登记 / 重写实现 / 删除，禁止私自改头或删声明。
+   - **修复**：按 `license-compliance` 流程执行（`apply_headers.py --dry-run` 预览后补头、显式 `mvn license:aggregate-add-third-party` 重生成清单、双构建都要配打包许可），只改本次相关文件，禁止 `git add -A` 与二进制文件文本替换。
+2. **JavaDoc 检查（复用 `java-doc-checker`）** — 对每个仓库执行只读生成检查：
+   ```bash
+   python <java-doc-checker>/scripts/run_javadoc_check.py --repo <repo> \
+       --out <工作区>/javadoc-report.md --json-out <工作区>/javadoc-report.json
+   ```
+   - 自动识别 Maven / Gradle / `javadoc`；也可用 `--tool maven|gradle|javadoc`、`--aggregate`、`--offline`、`--log <已有日志>`。
+   - 覆盖项：doclint 报错与警告、`@param` / `@return` / `@throws` 缺失或名称不符、HTML 标签未闭合与 `<` `>` `&` 未转义、`@link` / `@see` 引用失效、注解与文档标签冲突、编码与 javadoc 插件配置。
+   - **判定**：`[ERROR]` / `error:` 必须为 0；`[WARNING]` / `warning:` 逐项修复或列明不修理由；禁止用 `-Xdoclint:none` 屏蔽、禁止为消除警告改业务语义（删业务注解/改方法签名）。
+3. **修复时的分支规约（两种技能一致，优先于效率）**：
+   - 只要准备修改项目文件，先按基线分支（tools `dev`、cloud `cloud`、single `single`）新建本地修复分支（如 `fix/apache-license-compliance`、`fix/javadoc-docs`），不得直接在基线分支改；可用 `python <java-doc-checker>/scripts/git_flow.py start|sync|finish --repo <repo> --apply` 辅助（默认 dry-run，不执行 push）。
+   - 修复分支内先在本地合并远端基线最新代码（`git fetch` + `git merge` / `git rebase`，或 `git_flow.py sync`）确认无冲突，再合并回发布分支；**发布期间仍不推远端**，推送留到阶段 6 统一询问用户。
+   - 每类修复后立即重跑对应检查，直到 FAIL / error 清零；同时跑一次编译（`mvn -B compile` / `./gradlew compileJava`）确认无回归。
+4. 向用户汇报阶段 1.5 结论：审计/检查报告路径、FAIL 与 error/warning 前后数量、已修项、未修项及理由、涉及修复分支与合并状态；确认通过后才进入阶段 2。
 
 ## 阶段 2：版本号与双构建同步
 
