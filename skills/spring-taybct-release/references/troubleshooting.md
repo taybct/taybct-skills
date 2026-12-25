@@ -58,6 +58,7 @@
 | 出现 LGPL/GPL/AGPL/EPL/MPL 依赖或复制代码头冲突 | 与主许可证 Apache 2.0 不兼容 | 立即停下报告，由用户决定保留原头登记 / 重写 / 删除，禁止私自改头 |
 | JavaDoc 报 `@param`/HTML/`@link` 或编码错误 | 注释不规范或 Windows 中文编码不一致 | 按 `java-doc-checker` 修复注释与编码配置；禁止 `-Xdoclint:none` 屏蔽，详见 `compliance-gates.md` |
 | 修复门禁问题后基线分支被直接改动 | 未从基线新建修复分支 | 先 `git checkout -b fix/...` 从基线切出，合并远端最新基线后再合回；发布期间不 push |
+| 阶段 9 `git branch -d <branch>` 报「not fully merged」 | 临时分支含未合并进基线的提交 | 保留分支并报告用户决定，**禁止 `-D` 强删**；先核对是否已合并回基线、是否漏提交 |
 
 ## 其他
 

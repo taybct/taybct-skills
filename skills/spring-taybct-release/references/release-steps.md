@@ -177,4 +177,23 @@
 
 1. 更新 `release-record.md`（或等价记录）与项目记忆。
 2. 检查并清理环境：`~/.jreleaser/config.toml` 的 GitHub token / Central 凭据是否与当前有效值一致（保留备份）；GPG 环境变量与 `gpg.keyname`；本地 Nacos 的 `application.version`；临时脚本/临时文件。
-3. 输出遗留项：如不够新的配置包、未发布的 single、历史缺失的博客日志、旧令牌吊销建议等。
+3. **清理因分支规约创建的本地临时分支并切回开发分支（必备，仅正式发线上模式、阶段 0–9 走完后执行）**：
+   - 范围覆盖 tools、cloud、single 三个仓库（即使本次只发布了其中部分项目，也把三仓中因分支规约留下的本地临时分支一并清理），目标基线固定为：tools → `dev`、cloud → `cloud`、single → `single`。
+   - 临时分支指本次发版过程中为遵守「修改项目文件前先新建本地分支」「合规/JavaDoc 修复分支」等规约而从基线切出的本地分支（如 `fix/apache-license-compliance`、`fix/javadoc-docs`、`feat/release-*`、`build/release-*` 等）；**不含** `dev` / `main` / `cloud` / `single` 等基线与已有远端对应的分支。
+   - 逐仓操作（以 tools 为例，cloud 把 `dev` 换 `cloud`、single 换 `single`）：
+     ```bash
+     cd D:/dev/projects/gitee/spring-taybct-tools
+     git fetch --all --prune
+     git status --short                 # 有未提交改动先停下询问用户
+     git checkout dev
+     git merge --ff-only origin/dev     # 同步远端基线最新代码；不能快进先问用户
+     git branch --list                  # 列出全部本地分支，识别临时分支
+     # 对每个候选临时分支逐条做安全判定：
+     git merge-base --is-ancestor <branch> dev && echo merged || echo NOT-merged
+     git ls-remote --heads origin <branch>   # 确认远端无同名分支（多远端仓库核对所有远端）
+     git branch -d <branch>                  # 仅安全删除已合并分支；禁止 -D 强删
+     git branch --show-current               # 校验输出为 dev（cloud=cloud，single=single）
+     ```
+   - **安全判定**：同时满足「已合并进目标基线」+「远端无同名分支」+「非基线分支」才用 `git branch -d` 删除；不满足任一项（未合并、含未推送提交、有远端对应、名称不属于本次临时分支）时**保留并报告用户决定**，禁止 `git branch -D`、禁止 `git checkout --` 丢弃工作区、禁止把删除动作推到远端。
+   - 汇报清理结果：每个仓库切回的基线分支、已删除的临时分支清单、保留未删的分支及原因。
+4. 输出遗留项：如不够新的配置包、未发布的 single、历史缺失的博客日志、旧令牌吊销建议等。

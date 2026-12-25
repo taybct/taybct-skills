@@ -43,6 +43,7 @@ agent_created: true
 12. **发布 cloud archetype 前必须重新导出 Nacos 配置**到 `spring-taybct-cloud/_ini/nacos/nacos-config.zip` 并提交，否则 archetype 会携带旧配置。
 13. **如实报告**：任何一步失败（构建、启动、上传、校验、Actions）都说明失败阶段与原因，不要把未验证的产物描述为已验证。
 14. **分支收口后必过合规与 JavaDoc 门禁（阶段 1.5）**：合并完成后必须检查开源协议配置（LICENSE / NOTICE / 统一文件头 / 第三方依赖声明 `THIRD-PARTY.txt` / 打包附带许可 / 许可证兼容性）与 JavaDoc 生成（error 清零、warning 逐项处理或说明），两种发布模式都执行；FAIL / `[ERROR]` 不得带进后续构建与发版。需修复时执行两技能的分支规约：**先从发布基线新建本地修复分支**（tools `dev`、cloud `cloud`、single `single`），在本地合并远端基线最新代码并确认无冲突后再合并回发布分支；不得直接在基线分支改、不得 `-Xdoclint:none` 屏蔽、不得覆盖/改写第三方版权头、不得对二进制文件做文本替换；发布期间仍不 push，推送按阶段 6 统一询问用户。
+15. **线上发布收尾必须清理临时分支并切回开发分支（阶段 9 最后一步）**：仅正式发线上模式、且阶段 0–9 全部走完后执行——在 tools、cloud、single 三个仓库中删除所有因分支规约（发版、合规/JavaDoc 修复、版本同步等）创建的本地临时分支，并切回原开发基线：tools → `dev`、cloud → `cloud`、single → `single`。只删「已合并进基线且远端无同名分支」的本地临时分支，用 `git branch -d`；**禁止 `-D` 强删**，禁止删除 `dev`/`main`/`cloud`/`single` 等基线与有远端对应的分支；未合并或有远端对应的分支先向用户报告并由用户决定。仅本地测试模式不强制清理，保留现场。
 
 ## 发布流程总览
 
@@ -65,7 +66,7 @@ agent_created: true
 | 6 | 提交、打 annotated tag、按用户指定推送分支与 tag | 三个发版仓库 tag 就位 | §6 |
 | 7 | 写中英对照发布日志并创建各平台 Release | 三平台 latest = 新版本 | §7、`references/releases-and-blog.md` |
 | 8 | 更新 mangocrisp 博客发布日志并验证线上 | GitHub Actions 成功、线上 200 | §8、`references/releases-and-blog.md` |
-| 9 | 收尾：记录、凭据与环境清理、遗留项 | `release-record.md` 更新 | §9 |
+| 9 | 收尾：记录、凭据与环境清理、遗留项；**删除三项目因分支规约创建的本地临时分支并切回 dev / cloud / single** | `release-record.md` 更新；三仓当前分支为开发基线 | §9 |
 
 ## 项目要点速查
 
@@ -106,6 +107,6 @@ agent_created: true
 ## 约束
 
 - **本地测试模式**：只到阶段 4（含阶段 1.5 只读检查），不提交、不推送、不上传 Central、不写 Release/博客/发布日志；凭据/GPG 缺失不阻塞。
-- **正式发线上模式**：阶段 0–5（含阶段 1.5 门禁）全部通过前不要提交推送；提交前确认没有把发布日志写成仓库文件。
+- **正式发线上模式**：阶段 0–5（含阶段 1.5 门禁）全部通过前不要提交推送；提交前确认没有把发布日志写成仓库文件；全流程走完后必须执行阶段 9 的临时分支清理与开发基线切回。
 - 所有 API 令牌、密码只从环境变量或用户配置文件读取，不写入仓库、不在输出中回显明文。
 - 面向用户汇报时给出：发布模式、版本号、产物坐标（本地或 Central）、deploymentId（线上）、tag/Release 链接（线上）、验证结果与遗留项。
