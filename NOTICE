@@ -13,6 +13,7 @@ This repository contains the following self-maintained skills:
 
 - skills/license-compliance — 开源许可证与版权合规审计、修复技能
 - skills/spring-boot-maven-archetype — Spring Boot Maven Archetype 工程脚手架技能
+- skills/spring-taybct-init — spring-taybct 项目初始化与本地开发环境引导技能（环境安装、cloud/single 选择、init/run/verify 与前端接入）
 - skills/spring-taybct-release — taybct 框架版本发布技能（Maven 中央仓库、archetype、Release 与博客发布日志）
 
 ## Third-Party Components

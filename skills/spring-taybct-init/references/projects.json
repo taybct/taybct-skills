@@ -1,0 +1,84 @@
+{
+  "schema": "taybct-init-projects/1",
+  "description": "spring-taybct-init 支持的项目注册表。新增待补充项目时，在 projects 数组追加一个同结构条目即可；脚本与 SKILL.md 均按 id 读取，无需改代码。",
+  "frontend": {
+    "templateRepo": "https://gitee.com/taybct/gx-web-monorepo-template.git",
+    "templateAccess": "private",
+    "templateNote": "目前为私有仓库，无法直接 clone；后续会以其他形式提供，当前让用户选择本地前端项目文件夹。",
+    "expectedBackendPort": 9102
+  },
+  "projects": [
+    {
+      "id": "cloud",
+      "name": "cloud（微服务）",
+      "description": "Spring Cloud 微服务架构：Nacos 注册/配置中心 + 网关 + 认证 + 多个业务模块。本地需要 Nacos、Redis、PostgreSQL；应用默认使用 _ini/sqlite/taybct.db，PostgreSQL 由 init 一并启动并导入脚本供切换使用。",
+      "git": {
+        "url": "https://gitee.com/taybct/spring-taybct-cloud.git",
+        "branch": "main",
+        "updateSource": true,
+        "updateNote": "origin 指向 gitee 框架仓库，后续框架升级可在项目根执行 git fetch origin && git pull 合并更新。"
+      },
+      "archetype": {
+        "groupId": "io.github.taybct",
+        "artifactId": "spring-taybct-cloud-archetype",
+        "metadataUrl": "https://repo1.maven.org/maven2/io/github/taybct/spring-taybct-cloud-archetype/maven-metadata.xml",
+        "fallbackVersion": "3.5.6"
+      },
+      "services": {
+        "required": ["nacos", "redis", "postgres"],
+        "optional": [
+          { "id": "mq", "label": "RabbitMQ（自动安装 x-delayed-message 延迟消息插件）" },
+          { "id": "es", "label": "Elasticsearch（索引 taybct_api_log）" },
+          { "id": "logstash", "label": "ELK：Elasticsearch + Logstash（同步 api_log 表）" },
+          { "id": "rustfs", "label": "RustFS 对象存储（S3 兼容）" }
+        ]
+      },
+      "run": {
+        "defaultModules": "gateway,auth,module-system,admin-websocket",
+        "port": 9102,
+        "entryUrl": "http://localhost:9102/pureadmin/index.html",
+        "fallbackUrl": "http://localhost:9102/login",
+        "logDir": "logs/run/"
+      },
+      "frontend": {
+        "proxyTarget": "http://127.0.0.1:9102"
+      }
+    },
+    {
+      "id": "single",
+      "name": "single（单体）",
+      "description": "多模块单体架构：无 Nacos，配置在 run/src/main/resources 本地文件；本地需要 PostgreSQL（默认数据库）与 Redis。",
+      "git": {
+        "url": "https://gitee.com/taybct/spring-taybct-single.git",
+        "branch": "main",
+        "updateSource": true,
+        "updateNote": "origin 指向 gitee 框架仓库，后续框架升级可在项目根执行 git fetch origin && git pull 合并更新。"
+      },
+      "archetype": {
+        "groupId": "io.github.taybct",
+        "artifactId": "spring-taybct-single-archetype",
+        "metadataUrl": "https://repo1.maven.org/maven2/io/github/taybct/spring-taybct-single-archetype/maven-metadata.xml",
+        "fallbackVersion": "3.5.6"
+      },
+      "services": {
+        "required": ["postgres", "redis"],
+        "optional": [
+          { "id": "mq", "label": "RabbitMQ（自动安装 x-delayed-message 延迟消息插件）" },
+          { "id": "es", "label": "Elasticsearch（索引 taybct_api_log）" },
+          { "id": "logstash", "label": "ELK：Elasticsearch + Logstash（同步 api_log 表）" },
+          { "id": "rustfs", "label": "RustFS 对象存储（S3 兼容）" }
+        ]
+      },
+      "run": {
+        "defaultModules": "run",
+        "port": 9102,
+        "entryUrl": "http://localhost:9102/pureadmin/index.html",
+        "fallbackUrl": "http://localhost:9102/login",
+        "logDir": "logs/run/"
+      },
+      "frontend": {
+        "proxyTarget": "http://127.0.0.1:9102"
+      }
+    }
+  ]
+}

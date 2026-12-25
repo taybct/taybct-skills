@@ -3,7 +3,7 @@
 ## 1. 生成前的准备
 
 - 目标版本已写入 `archetype.properties`（`archetype.groupId=io.github.taybct`、`archetype.artifactId=spring-taybct-<cloud|single>-archetype`、`archetype.version=<version>`）。
-- `excludePatterns` 至少包含：`logs/**`、`target/**`、`**/target/**`、`build/**`、`**/build/**`、`.gradle/**`、`**/.gradle/**`、`**/.idea/**`、`**/*.iml`、`out/**`、`temp/**`、`files/**`。保留 `_ini/**`。
+- `excludePatterns` 至少包含：`logs/**`、`target/**`、`**/target/**`、`build/**`、`**/build/**`、`.gradle/**`、`**/.gradle/**`、`**/.idea/**`、`**/*.iml`、`out/**`、`temp/**`、`files/**`、`assets/**`。保留 `_ini/**`。`assets/` 是源仓库 README.md 的截图，已迁到文档站（`https://mangocrisp.github.io/assets/images/taybct/readme/`），不再随 archetype 分发。
 - **cloud 额外检查**（发布 archetype 前必做，见 `local-testing.md` §2）：
   - `_ini/nacos/nacos-config.zip` 已用当前 Nacos 重新导出，`dev/taybct.yml` 中 `version` = 目标版本；
   - `_ini/pgsql/taybct.sql`、`_ini/sqlite/taybct.db` 为干净数据（四张日志表为空/已按用户要求处理）；
@@ -20,23 +20,25 @@ python <skill>/scripts/archetype_postprocess.py cloud   --repo <cloud 仓库路�
 python <skill>/scripts/archetype_postprocess.py single  --repo <single 仓库路径>
 ```
 
-`archetype_postprocess.py` 做的事（均可重复执行）：
+`archetype_postprocess.py` 做的事（均可重复执行，根目录清理最先执行）：
 
 1. **fix_poms**：Maven 工具依赖坐标固定为 `io.github.taybct:spring-taybct-tool-*`；BOM 版本占位符改用 `${spring-taybct-tools.version}`（不能用 `${version}`，BOM 版本与 archetype 自身版本解耦时按实际配置写死或使用属性）。
 2. **fix_tool_package**：模板中工具包引用恢复为 `io.github.taybct.tool.*`（archetype 会把包名替换为 `${package}`）。
 3. **fix_yml**：`yml` 中误替换恢复 + 需要保留的字面 `${...}` 用 `#set( $symbol_dollar = '$' )` + `${symbol_dollar}{...}` 转义。
 4. **fix_gradle_properties / fix_gradle**：恢复 `gradle.properties` 的 `groupId`/`organization.name`、`spring-taybct-tools.version`、`spring-boot.version`；模块间 `project(':xxx')`、`settings.gradle` 的 `rootProject.name` 参数化为 `${rootArtifactId}`。
-5. **rewrite_metadata**：`archetype-metadata.xml` 校验/拆分 fileSet，`gradle`/`yml`/`properties`/`settings.gradle` 等设为 `filtered="true"`；混合 fileSet 按扩展名拆分。
+5. **rewrite_metadata**：`archetype-metadata.xml` 校验/拆分 fileSet，`gradle`/`yml`/`properties`/`settings.gradle` 等设为 `filtered="true"`；混合 fileSet 按扩展名拆分；并把 `AGENTS.md` / `llms.txt` 以及 `spec/` 目录的 fileSet 移到不参与 Velocity 过滤的 fileSet（否则 `io.github.taybct` 会被错替换成 `${package}`、Markdown 标题会被改写成 `#set` 指令、spec 中的坐标与版本会被破坏）。
 6. **fix_archetype_pom**：给生成的 archetype `pom.xml` 加：
    - `central-publishing-maven-plugin:0.8.0`（`publishingServerId=taybct`，保持 `autoPublish=false`）；
    - `maven-gpg-plugin:3.2.8`（`useAgent=true`，绑定 `verify` 阶段，本地 `install` 也签名）。
-7. **verify**：确认无残留非法 `${...}` 占位符、关键文件存在；并跑 `verify_version_contract()` 规约门禁（模板根 pom 版本属性 ≤ 12、依赖正文不得显式写 `<version>${xxx.version}</version>`、BOM import 存在）；失败即退出非 0。这条门禁是源头收敛的兜底：archetype 由工作区动态生成，源头改漏时这里必须拦下，不能带着冗余版本属性发版。
+7. **verify**：确认无残留非法 `${...}` 占位符、关键文件存在；并跑 `verify_version_contract()` 规约门禁（模板根 pom 版本属性 ≤ 12、依赖正文不得显式写 `<version>${xxx.version}</version>`、BOM import 存在）；同时校验模板根目录存在非空且保持原文的 `AGENTS.md` / `llms.txt`（AI 原生开发规约，随 archetype 进入生成项目根目录；`restore_ai_specs()` 会先从仓库根原文覆盖模板，若仍出现 `${` / `#set(` 即失败）；`verify_spec_contract()` 校验 `spec/` 三件套（`framework-spec.json` / `compatibility-matrix.yaml` / `changelog.json`）齐全、与仓库源文件逐字节一致、无 `${` / `#set(` 残留，且 `framework-spec.json` 的 `scaffold` / `version` / `distribution.bom` / `distribution.archetype` / `baseline.jdk` / `baseline.springBoot`、`compatibility-matrix.yaml` 的 `framework.scaffold` / `framework.version` / `baseline.spring-boot` / `local-dev`+`production`、`changelog.json` 的 `current` 与首条版本均与根 pom 一致、每条含 `breaking`/`security`/`changes`/`migrations`/`handover`/`manualConfirm`；失败即退出非 0。这条门禁是源头收敛的兜底：archetype 由工作区动态生成，源头改漏时这里必须拦下，不能带着冗余版本属性或不一致的 spec 发版。
+8. **clean_non_shipping**（最先执行，`verify` 兜底）：删除 `archetype-resources` 根目录的 `.gradle/`、`build/`、`target/`、`assets/`；仅限根目录，不碰模块内合法静态资源（如 gateway 的 `static/pureadmin/assets` 下的 worker js）。`verify()` 若发现根目录仍有这些残留即失败。
 
 要点：
 
 - `archetype-resources` 的 Java 只替换 `io.github.taybct.<project>` 包名为 `${package}`；内部模块/工具包的固定坐标不能被替换。
 - 任何“看起来应该替换成 `${package}`”的字符串都要人工判断：仅主包路径替换，其他保留并转义。
-- 后处理后抽查：`gradle.properties`、`settings.gradle`、`archetype-metadata.xml`、一个 `pom.xml`、一个 `application.yml`、一个 `*.java`。
+- `spec/` 三件套（`framework-spec.json`、`compatibility-matrix.yaml`、`changelog.json`）由 cloud / single 源仓库根目录的 `spec/` 维护，必须与版本号同步：发版前更新 `framework.version` / `current` / 首条 changelog / BOM 与 archetype 坐标，否则 `verify_spec_contract()` 会拦下。`changelog.json` 两份仓库保持一致（发布历史与脚手架无关），`framework-spec.json` 的 `scaffold` 与 `compatibility-matrix.yaml` 的 `distribution.archetype` 区分 cloud / single。
+- 后处理后抽查：`gradle.properties`、`settings.gradle`、`archetype-metadata.xml`、一个 `pom.xml`、一个 `application.yml`、一个 `*.java`、`spec/` 三件套。
 
 ## 3. 本地签名安装与示例项目验证
 
@@ -60,7 +62,7 @@ mvn -o -B archetype:generate -DarchetypeCatalog=local \
 
 检查与验证：
 
-1. 生成目录无残留 `${...}`；`gradle.properties`、`settings.gradle`、`pom.xml`、`bootstrap.yml`/`application.yml` 正确。
+1. 生成目录无残留 `${...}`；`gradle.properties`、`settings.gradle`、`pom.xml`、`bootstrap.yml`/`application.yml` 正确；`spec/` 三件套存在且内容与源仓库一致（`framework-spec.json` 中 `framework.scaffold` 与 `distribution.archetype` 对应生成项目类型）。
 2. 示例项目 `./gradlew --offline :<module>:bootJar`（cloud 10 个模块；single `run` 模块）全部成功。
 3. 按 `local-testing.md` 启动后端 + 前端，交用户验证；用户确认后关闭服务。
 4. 模板里的 `ENC(...)` 属正常功能（SM4 加密连接）；示例项目本地跑通常需要命令行覆盖或配置解密器。

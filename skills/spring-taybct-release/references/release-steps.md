@@ -69,11 +69,11 @@
 
 ## 阶段 4：Archetype（cloud / single，问用户是否发布）
 
-1. 确认 `archetype.properties`（`archetype.groupId`、`archetype.artifactId`、`archetype.version`、`excludePatterns` 排除 `logs/**`、`target/**`、`**/target/**`、`build/**`、`**/build/**`、`.gradle/**`、`**/.gradle/**`、`**/.idea/**`、`**/*.iml`、`out/**`、`temp/**`、`files/**`；保留 `_ini/**`）。
+1. 确认 `archetype.properties`（`archetype.groupId`、`archetype.artifactId`、`archetype.version`、`excludePatterns` 排除 `logs/**`、`target/**`、`**/target/**`、`build/**`、`**/build/**`、`.gradle/**`、`**/.gradle/**`、`**/.idea/**`、`**/*.iml`、`out/**`、`temp/**`、`files/**`、`assets/**`、`.taybct/**`、`__pycache__/**`、`**/__pycache__/**`、`**/*.pyc`；保留 `_ini/**`）。`assets/` 为 README 截图，已迁文档站，不入模板；`.taybct/` 为本地运行状态；`__pycache__` 为运行 `taybct.py` 产生的 Python 缓存，`archetype_postprocess.py` 的 `NON_SHIPPING` 也会兜底清理。
 2. 生成：`mvn -o -B clean archetype:create-from-project -Darchetype.properties=./archetype.properties`。
-3. 后处理：`python <skill>/scripts/archetype_postprocess.py cloud --repo <repo>`（single 同理），校验无 `${...}` 残留、`gradle.properties`/`settings.gradle`/`archetype-metadata.xml` 正确。脚本的 `verify()` 内含 `verify_version_contract()` 规约门禁：模板根 pom 版本属性上限 12 个、依赖正文不得再显式写 `<version>${xxx.version}</version>`、BOM import 必须存在；不通过即退出非 0，说明源头（cloud / single 根 pom + gradle.properties）收敛被改漏，先回阶段 2 修复再重新生成。
+3. 后处理：`python <skill>/scripts/archetype_postprocess.py cloud --repo <repo>`（single 同理），校验无 `${...}` 残留、`gradle.properties`/`settings.gradle`/`archetype-metadata.xml` 正确。脚本先执行 `clean_non_shipping()` 删除模板根目录的 `.gradle/`/`build/`/`target/`/`assets/`（`verify()` 会拦残留），`verify()` 内含 `verify_version_contract()` 规约门禁：模板根 pom 版本属性上限 12 个、依赖正文不得再显式写 `<version>${xxx.version}</version>`、BOM import 必须存在；模板根目录 `AGENTS.md` / `llms.txt` 必须存在、非空且保持原文（不被 Velocity 改写）；`spec/` 三件套（`framework-spec.json`、`compatibility-matrix.yaml`、`changelog.json`）必须存在、与仓库源文件逐字节一致且 `scaffold`/`version`/`baseline`/`current` 与根 pom 一致（`verify_spec_contract()`）；不通过即退出非 0，说明源头（cloud / single 根 pom + gradle.properties + AI 规约文件或 spec 三件套）改漏或版本未同步，先回源头修复再重新生成。
 4. 本地签名安装：`mvn -o -B clean install`（`-Denv.MAVEN_GPG_PASSPHRASE="$GPG_PASSPHRASE"`），`gpg --verify` 为 `Good signature` 且 issuer 为主密钥。
-5. 用本地 catalog 生成示例项目（到临时目录，如 `D:/dev/projects/demo`），构建全部模块、按阶段 3 方式启动、前端验证，**用户确认后**关闭。
+5. 用本地 catalog 生成示例项目（到临时目录，如 `D:/dev/projects/demo`），构建全部模块、按阶段 3 方式启动、前端验证，**用户确认后**关闭。构建后在示例项目根执行 `python taybct.py verify`（应 6/6 通过：规约文件、AI 规约、同包同名检查、版本一致、compose 与兼容矩阵、证书密钥已轮换；首次 `init` 会自动调用 `GenKeys#rotate` 并重置 `sys_user` 密码为 `123456`，需确认示例项目能完成轮换且后续启动登录正常）与 `python check-class-override.py`（应返回 0，命中即说明模板或示例把业务类写进了 `io.github.taybct.tool.*` 等框架实现包或复制了框架补丁类）。
 
 ## 阶段 5：Maven 中央仓库（AI 不 publish）
 

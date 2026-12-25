@@ -10,8 +10,10 @@
   python archetype_postprocess.py single [--repo <仓库根路径>]
 """
 import argparse
+import json
 import os
 import re
+import shutil
 import sys
 import xml.etree.ElementTree as ET
 
@@ -47,11 +49,33 @@ def write(p, s):
 
 def walk_files(exts=None):
     for root, dirs, files in os.walk(RES):
-        dirs[:] = [d for d in dirs if d not in {"build", ".gradle", "target"}]
+        dirs[:] = [d for d in dirs if d not in {"build", ".gradle", "target", ".taybct"}]
         for fn in files:
             p = os.path.join(root, fn)
             if exts is None or os.path.splitext(fn)[1].lower() in exts:
                 yield p
+
+
+NON_SHIPPING = (".gradle", "build", "target", "assets", ".taybct", "__pycache__")
+
+
+def clean_non_shipping():
+    """模板根目录不得带构建缓存 / 构建产物 / README 截图 / 本地运行状态。
+
+    - .gradle / build / target：本机构建副产物，archetype.properties 的 excludePatterns 已排除，此处兜底；
+    - .taybct：taybct.py run 的本地运行状态与 single 解包目录，不应随生成项目分发；
+    - assets：README 截图（使用文档站 https://mangocrisp.github.io/assets/images/taybct/readme/），
+      不应随生成项目分发给客户；若源头误加回来，阶段 4 必须拦下。
+    仅处理模板根目录，不碰模块内的合法静态资源（如 gateway 的 static/pureadmin/assets）。
+    """
+    for name in NON_SHIPPING:
+        p = os.path.join(RES, name)
+        if os.path.isdir(p):
+            shutil.rmtree(p)
+            print("[clean] removed archetype-resources/%s/" % name)
+        elif os.path.isfile(p):
+            os.remove(p)
+            print("[clean] removed archetype-resources/%s" % name)
 
 
 # 1) Maven 依赖坐标还原：tools 坐标固定为 io.github.taybct:spring-taybct-tool*
@@ -140,12 +164,15 @@ def fix_gradle_properties():
         "taybct-project.scm.connection=scm:git:https://github.com/taybct/${artifactId}-tools.git": "taybct-project.scm.connection=scm:git:https://github.com/taybct/spring-taybct-tools.git",
         "taybct-project.scm.developerConnection=scm:git:https://github.com/taybct/${artifactId}-tools.git": "taybct-project.scm.developerConnection=scm:git:https://github.com/taybct/spring-taybct-tools.git",
         "taybct-project.scm.url=https://github.com/taybct/${artifactId}-tools": "taybct-project.scm.url=https://github.com/taybct/spring-taybct-tools",
-        "taybct-project.docker.registry.name=${artifactId}-cloud": "taybct-project.docker.registry.name=${artifactId}",
     }
     for a, b in repl.items():
         if a not in s:
             print("  [WARN] gradle.properties pattern not found:", a)
         s = s.replace(a, b)
+    # cloud / single 源仓库的 registry.name 分别带 -cloud / -single 后缀，生成项目统一改为 ${artifactId}
+    reg = "taybct-project.docker.registry.name="
+    for suffix in ("-cloud", "-single"):
+        s = s.replace(reg + "${artifactId}" + suffix, reg + "${artifactId}")
     tools_key = "taybct-project.spring-taybct-tools.version"
     boot_key = "taybct-project.spring-boot.version"
     tools_ver = repo_props.get(tools_key, "3.5.6")
@@ -243,7 +270,7 @@ def rewrite_metadata():
         attrs = m.group(1)
         body = m.group(2)
         incs = re.findall(r"<include>(.*?)</include>", body)
-        target = [i for i in incs if i in ("build.gradle", "settings.gradle") or i.endswith("*.yml")]
+        target = [i for i in incs if i in ("build.gradle", "settings.gradle") or i.endswith(".yml")]
         if not target:
             return m.group(0)
         if 'filtered="true"' in attrs:
@@ -260,10 +287,42 @@ def rewrite_metadata():
         return blk1 + "\n    " + blk2
 
     ns = fs_re.sub(repl, s)
+
+    # AGENTS.md / llms.txt / spec/** 必须按原文分发，不能被 Velocity 过滤：
+    # 过滤会把 io.github.taybct 错替换成 ${package}，把 Markdown 标题改写成 #set 指令。
+    def unfilter_ai_specs(text):
+        cnt = 0
+
+        def urepl(m):
+            nonlocal cnt
+            attrs, body = m.group(1), m.group(2)
+            if 'filtered="true"' not in attrs:
+                return m.group(0)
+            # spec 目录整体不参与过滤（目录 fileSet 的 includes 只有扩展名通配，需按 directory 识别）
+            if re.search(r"<directory>\s*spec\s*</directory>", body):
+                cnt += 1
+                clean_attrs = attrs.replace(' filtered="true"', "").replace('filtered="true"', "")
+                return f"<fileSet{clean_attrs}>{body}</fileSet>"
+            incs = re.findall(r"<include>(.*?)</include>", body)
+            ai = [i for i in incs if i in ("AGENTS.md", "llms.txt")]
+            if not ai:
+                return m.group(0)
+            cnt += 1
+            rest = [i for i in incs if i not in ai]
+            clean_attrs = attrs.replace(' filtered="true"', "").replace('filtered="true"', "")
+            ai_attrs = clean_attrs if "encoding=" in clean_attrs else clean_attrs + ' encoding="UTF-8"'
+            ai_block = build_block(ai_attrs, body, ai)
+            if not rest:
+                return ai_block
+            return build_block(attrs, body, rest) + "\n    " + ai_block
+
+        return fs_re.sub(urepl, text), cnt
+
+    ns, ai_unfiltered = unfilter_ai_specs(ns)
     # 校验 XML 合法性
     ET.fromstring(ns)
     write(META, ns)
-    print(f"[metadata] fileSets updated={changed}, split={split_count}")
+    print(f"[metadata] fileSets updated={changed}, split={split_count}, ai-unfiltered={ai_unfiltered}")
 
 
 # 7) archetype 自身的 pom（A/pom.xml）：补 organization + central/gpg 发布配置
@@ -351,8 +410,170 @@ def verify_version_contract():
     return errs
 
 
+AI_FILES = ("AGENTS.md", "llms.txt")
+SPEC_FILES = (
+    "spec/framework-spec.json",
+    "spec/compatibility-matrix.yaml",
+    "spec/changelog.json",
+)
+
+
+def restore_ai_specs():
+    """把 AGENTS.md / llms.txt / spec/** 按仓库原文还原进模板。
+
+    create-from-project 会先按 filtered fileSet 用 Velocity 处理模板，把 llms.txt 里的
+    io.github.taybct 错替换成 ${package}、Markdown 标题改写成 #set；spec/ 中的坐标与版本
+    同样会被替换。metadata 拆分只影响下次生成，当前模板内容必须从源头重新覆盖，verify()
+    再校验没有 ${ / #set( 残留且与仓库源文件逐字节一致。
+    """
+    for name in AI_FILES + SPEC_FILES:
+        src = os.path.join(ROOT, name)
+        dst = os.path.join(RES, name)
+        if os.path.isfile(src):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copyfile(src, dst)
+            print("[ai-specs] restored archetype-resources/%s" % name)
+        else:
+            print("[ai-specs] WARN source missing: %s" % src)
+
+
+def _pom_property(name):
+    p = os.path.join(RES, "pom.xml")
+    if not os.path.isfile(p):
+        return ""
+    m = re.search(r"<%s>([^<]+)</%s>" % (re.escape(name), re.escape(name)), read(p))
+    return m.group(1).strip() if m else ""
+
+
+def _same_bytes(a, b):
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        return fa.read() == fb.read()
+
+
+def verify_spec_contract():
+    """spec/ 三件套门禁：存在、原文未被改写、与仓库源文件一致、版本/基线/脚手架自洽。
+
+    规约文件必须随 archetype 进入生成项目的 spec/ 目录，供 AI 与后续工具读取；
+    版本字段与根 pom 不一致时，说明发布前忘改 spec 或版本不同步，阶段 4 必须失败。
+    """
+    errs = []
+    for rel in SPEC_FILES:
+        p = os.path.join(RES, rel)
+        if not os.path.isfile(p) or os.path.getsize(p) < 200:
+            errs.append("模板缺少 spec 规约文件: archetype-resources/%s" % rel)
+            continue
+        t = read(p)
+        if "${" in t or "#set(" in t:
+            errs.append("spec 规约文件被 Velocity 过滤改写（应保持原文）: archetype-resources/%s" % rel)
+        src = os.path.join(ROOT, rel)
+        if os.path.isfile(src) and not _same_bytes(src, p):
+            errs.append("spec 规约文件与仓库源文件不一致: archetype-resources/%s" % rel)
+    if errs:
+        return errs
+
+    ver = _pom_property("spring-taybct-tools.version")
+    boot = _pom_property("spring-boot.version")
+    java = _pom_property("java.version")
+    if not ver:
+        return ["模板根 pom 缺少 spring-taybct-tools.version，无法校验 spec 版本一致性"]
+
+    # framework-spec.json
+    try:
+        fs = json.loads(read(os.path.join(RES, "spec/framework-spec.json")))
+    except Exception as e:
+        return ["framework-spec.json 解析失败: %s" % e]
+    fw = fs.get("framework", {})
+    dist = fs.get("distribution", {})
+    if fs.get("schema") != "taybct-framework-spec/1":
+        errs.append("framework-spec.json schema 错误: %r" % fs.get("schema"))
+    if fw.get("scaffold") != PROJECT:
+        errs.append("framework-spec.json scaffold=%r 与项目 %r 不一致" % (fw.get("scaffold"), PROJECT))
+    if str(fw.get("version")) != ver:
+        errs.append("framework-spec.json framework.version=%r 与根 pom %r 不一致" % (fw.get("version"), ver))
+    if not str(dist.get("bom", "")).endswith(":" + ver):
+        errs.append("framework-spec.json distribution.bom 未指向当前版本: %r" % dist.get("bom"))
+    expected_arch = "io.github.taybct:spring-taybct-%s-archetype:%s" % (PROJECT, ver)
+    if dist.get("archetype") != expected_arch:
+        errs.append("framework-spec.json distribution.archetype 应为 %r，实际 %r" % (expected_arch, dist.get("archetype")))
+    base = fw.get("baseline", {})
+    if java and str(base.get("jdk")) != java:
+        errs.append("framework-spec.json baseline.jdk=%r 与根 pom java.version=%r 不一致" % (base.get("jdk"), java))
+    if boot and str(base.get("springBoot")) != boot:
+        errs.append("framework-spec.json baseline.springBoot=%r 与根 pom %r 不一致" % (base.get("springBoot"), boot))
+    layers = fs.get("layers", {})
+    for layer in ("L1", "L2", "L3"):
+        if layer not in layers:
+            errs.append("framework-spec.json 缺少 layers.%s" % layer)
+    if layers.get("L1", {}).get("editable") is not False:
+        errs.append("framework-spec.json layers.L1.editable 必须为 false")
+    if layers.get("L3", {}).get("editable") is not True:
+        errs.append("framework-spec.json layers.L3.editable 必须为 true")
+
+    # compatibility-matrix.yaml（无 PyYAML 依赖：做关键字段的结构化检查 + 缩进基本校验）
+    cm = read(os.path.join(RES, "spec/compatibility-matrix.yaml"))
+    if "\t" in cm:
+        errs.append("compatibility-matrix.yaml 不允许使用 Tab 缩进")
+    if not re.search(r"(?m)^schema:\s*taybct-compatibility-matrix/1\s*$", cm):
+        errs.append("compatibility-matrix.yaml 缺少 schema: taybct-compatibility-matrix/1")
+    m = re.search(r"(?ms)^framework:\s*\n(?:[ \t]+[^\n]*\n)*?[ \t]+version:\s*[\"']?([^\"'\n]+?)[\"']?\s*$", cm)
+    if not m or m.group(1).strip() != ver:
+        errs.append("compatibility-matrix.yaml framework.version 与根 pom %r 不一致" % ver)
+    m = re.search(r"(?ms)^framework:\s*\n(?:[ \t]+[^\n]*\n)*?[ \t]+scaffold:\s*[\"']?([^\"'\n]+?)[\"']?\s*$", cm)
+    if not m or m.group(1).strip() != PROJECT:
+        errs.append("compatibility-matrix.yaml framework.scaffold 必须为 %r" % PROJECT)
+    if boot and not re.search(r'(?m)^\s*spring-boot:\s*"%s"\s*$' % re.escape(boot), cm):
+        errs.append("compatibility-matrix.yaml baseline.spring-boot 与根 pom %r 不一致" % boot)
+    if "local-dev:" not in cm or "production:" not in cm:
+        errs.append("compatibility-matrix.yaml 必须同时提供 local-dev 与 production 段")
+    if "middleware:" not in cm:
+        errs.append("compatibility-matrix.yaml 缺少 middleware 段")
+    arch_line = re.search(r"(?m)^\s*archetype:\s*\"?(io\.github\.taybct:[^\s\"]+)", cm)
+    if not arch_line or arch_line.group(1) != expected_arch:
+        errs.append("compatibility-matrix.yaml distribution.archetype 应为 %r" % expected_arch)
+
+    # changelog.json
+    try:
+        cl = json.loads(read(os.path.join(RES, "spec/changelog.json")))
+    except Exception as e:
+        return errs + ["changelog.json 解析失败: %s" % e]
+    if cl.get("schema") != "taybct-changelog/1":
+        errs.append("changelog.json schema 错误: %r" % cl.get("schema"))
+    if str(cl.get("current")) != ver:
+        errs.append("changelog.json current=%r 与根 pom %r 不一致" % (cl.get("current"), ver))
+    entries = cl.get("entries")
+    if not isinstance(entries, list) or not entries:
+        errs.append("changelog.json 缺少 entries")
+    else:
+        if str(entries[0].get("version")) != ver:
+            errs.append("changelog.json 首条版本=%r 不是当前版本 %r" % (entries[0].get("version"), ver))
+        seen = set()
+        for e in entries:
+            v = str(e.get("version"))
+            if v in seen:
+                errs.append("changelog.json 版本重复: %s" % v)
+            seen.add(v)
+            for k in ("version", "releasedAt", "breaking", "security", "changes", "migrations", "handover", "manualConfirm"):
+                if k not in e:
+                    errs.append("changelog.json %s 缺少字段 %s" % (v, k))
+    return errs
+
+
 def verify():
     errs = verify_version_contract()
+    for name in NON_SHIPPING:
+        if os.path.exists(os.path.join(RES, name)):
+            errs.append("模板根目录残留不应入包的内容（清理失败）: archetype-resources/%s" % name)
+    # 第 5 项：AI 原生规约必须随模板进入生成项目根目录，且按原文分发（不得被 Velocity 过滤改写）
+    for name in AI_FILES:
+        p = os.path.join(RES, name)
+        if not os.path.isfile(p) or os.path.getsize(p) < 200:
+            errs.append("模板根目录缺少 AI 开发规约文件: archetype-resources/%s" % name)
+            continue
+        t = read(p)
+        if "${" in t or "#set(" in t:
+            errs.append("AI 开发规约文件被 Velocity 过滤改写（应保持原文）: archetype-resources/%s" % name)
+    # 第 6 项：spec/ 三件套
+    errs.extend(verify_spec_contract())
     for p in walk_files({".xml"}):
         if os.path.basename(p) == "pom.xml":
             # docker/pom 下的 pom.xml 是带 #set 头的 Velocity 片段模板，不是独立 XML 文档
@@ -383,6 +604,7 @@ if __name__ == "__main__":
     if not os.path.isdir(RES):
         print("archetype-resources not found:", RES)
         sys.exit(2)
+    clean_non_shipping()
     fix_poms()
     fix_tool_package()
     fix_yml()
@@ -390,4 +612,5 @@ if __name__ == "__main__":
     fix_gradle()
     rewrite_metadata()
     fix_archetype_pom()
+    restore_ai_specs()
     verify()
