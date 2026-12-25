@@ -30,7 +30,7 @@ python <skill>/scripts/archetype_postprocess.py single  --repo <single 仓库路
 6. **fix_archetype_pom**：给生成的 archetype `pom.xml` 加：
    - `central-publishing-maven-plugin:0.8.0`（`publishingServerId=taybct`，保持 `autoPublish=false`）；
    - `maven-gpg-plugin:3.2.8`（`useAgent=true`，绑定 `verify` 阶段，本地 `install` 也签名）。
-7. **verify**：确认无残留非法 `${...}` 占位符、关键文件存在；失败即退出非 0。
+7. **verify**：确认无残留非法 `${...}` 占位符、关键文件存在；并跑 `verify_version_contract()` 规约门禁（模板根 pom 版本属性 ≤ 12、依赖正文不得显式写 `<version>${xxx.version}</version>`、BOM import 存在）；失败即退出非 0。这条门禁是源头收敛的兜底：archetype 由工作区动态生成，源头改漏时这里必须拦下，不能带着冗余版本属性发版。
 
 要点：
 

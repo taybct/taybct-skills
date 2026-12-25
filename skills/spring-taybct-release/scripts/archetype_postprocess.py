@@ -315,8 +315,44 @@ def fix_archetype_pom():
     print("[archetype pom] deployment config merged")
 
 
-def verify():
+MAX_VERSION_PROPS = 12
+
+
+def verify_version_contract():
+    """规约门禁：依赖版本必须由 spring-taybct-tools-dependencies BOM 管理。
+
+    源头（cloud / single 根 pom.xml 与 gradle.properties）已收敛，模板里只允许保留
+    插件版本、构建属性与框架版本；若重新生成时带回大量第三方版本属性，说明源头改漏了，
+    必须让阶段 4 失败，不能带着冗余属性发版。
+    """
     errs = []
+    root_pom = os.path.join(RES, "pom.xml")
+    if not os.path.isfile(root_pom):
+        return ["模板根 pom 不存在: " + root_pom]
+    s = read(root_pom)
+    props = set(re.findall(r"<([A-Za-z0-9_.\-]+\.version)>", s))
+    if len(props) > MAX_VERSION_PROPS:
+        errs.append(
+            "模板根 pom 仍有 %d 个版本属性（上限 %d），依赖版本应由 BOM 管理: %s"
+            % (len(props), MAX_VERSION_PROPS, ", ".join(sorted(props)))
+        )
+    if "spring-taybct-tools-dependencies" not in s:
+        errs.append("模板根 pom 缺少 spring-taybct-tools-dependencies BOM import")
+    for p in walk_files({".xml"}):
+        if os.path.basename(p) != "pom.xml" or read(p).lstrip().startswith("#set"):
+            continue
+        for m in re.finditer(r"<dependency>(.*?)</dependency>", read(p), re.S):
+            b = m.group(1)
+            if "spring-taybct-tools-dependencies" in b:
+                continue
+            v = re.search(r"<version>\$\{([A-Za-z0-9_.\-]+\.version)\}</version>", b)
+            if v and v.group(1) != "project.version":
+                errs.append("依赖仍显式指定版本属性 %s: %s" % (v.group(1), p))
+    return errs
+
+
+def verify():
+    errs = verify_version_contract()
     for p in walk_files({".xml"}):
         if os.path.basename(p) == "pom.xml":
             # docker/pom 下的 pom.xml 是带 #set 头的 Velocity 片段模板，不是独立 XML 文档

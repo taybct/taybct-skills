@@ -41,7 +41,7 @@
    - `NOTICE` 标题中的 `(vX.Y.Z)`。
    - cloud：`build.sh`、`push.sh`、`docker-build-all.sh`、`docker-run-all.sh` 的 `VERSION`/`image_version`；`archetype.properties`；`bootstrap.yml`（或 `application.yml`）的 `application.version` 与 swagger `version`。
    - single：`archetype.properties`、`run` 模块 `application*.yml` 的版本。
-   - **不动**：`spring-boot-admin.version`（第三方版本）、`THIRD-PARTY.txt` 中依赖自身版本。
+   - **不动**：第三方依赖版本与 `THIRD-PARTY.txt` 中依赖自身版本。cloud / single 的依赖版本统一由 `spring-taybct-tools-dependencies` BOM 传递管理，根 pom 与 `gradle.properties` 只保留约 9 个插件/构建/框架版本属性；需要调整第三方版本时改 tools 的 BOM 声明，不要在 cloud / single 里加回 `<xxx.version>` 属性。
 3. 模块缺少 `pom.xml` 或 `build.gradle`（只有一套构建）→ **问用户**是否补齐；补齐后逐项对齐依赖与插件。
 4. 修编译适配（上游 API 变更、被移除的类/工具）：沿用仓库既有写法（如 `StringPool` 改用 MyBatis-Plus、分页参数改 `SqlPageParams`、`QueryWrapper` 构造）。
 5. 校验：
@@ -71,7 +71,7 @@
 
 1. 确认 `archetype.properties`（`archetype.groupId`、`archetype.artifactId`、`archetype.version`、`excludePatterns` 排除 `logs/**`、`target/**`、`**/target/**`、`build/**`、`**/build/**`、`.gradle/**`、`**/.gradle/**`、`**/.idea/**`、`**/*.iml`、`out/**`、`temp/**`、`files/**`；保留 `_ini/**`）。
 2. 生成：`mvn -o -B clean archetype:create-from-project -Darchetype.properties=./archetype.properties`。
-3. 后处理：`python <skill>/scripts/archetype_postprocess.py cloud --repo <repo>`（single 同理），校验无 `${...}` 残留、`gradle.properties`/`settings.gradle`/`archetype-metadata.xml` 正确。
+3. 后处理：`python <skill>/scripts/archetype_postprocess.py cloud --repo <repo>`（single 同理），校验无 `${...}` 残留、`gradle.properties`/`settings.gradle`/`archetype-metadata.xml` 正确。脚本的 `verify()` 内含 `verify_version_contract()` 规约门禁：模板根 pom 版本属性上限 12 个、依赖正文不得再显式写 `<version>${xxx.version}</version>`、BOM import 必须存在；不通过即退出非 0，说明源头（cloud / single 根 pom + gradle.properties）收敛被改漏，先回阶段 2 修复再重新生成。
 4. 本地签名安装：`mvn -o -B clean install`（`-Denv.MAVEN_GPG_PASSPHRASE="$GPG_PASSPHRASE"`），`gpg --verify` 为 `Good signature` 且 issuer 为主密钥。
 5. 用本地 catalog 生成示例项目（到临时目录，如 `D:/dev/projects/demo`），构建全部模块、按阶段 3 方式启动、前端验证，**用户确认后**关闭。
 

@@ -35,7 +35,7 @@
 
 - tools 模块（`io.github.taybct`）：`spring-taybct-tool-cloud`、`spring-taybct-tool-core`、`spring-taybct-tool-file`、`spring-taybct-tool-launch`、`spring-taybct-tool-pki`、`spring-taybct-tool-scheduled-log-centralized`、`spring-taybct-tool-scheduling`、`spring-taybct-tool-security`、`spring-taybct-tool-wechat`、`spring-taybct-tools-dependencies`。
 - BOM 固定由 `spring-taybct-tools-dependencies` 管理；cloud / single 根 pom 的 `spring-taybct-tools.version` 与 `gradle.properties` 的 `taybct-project.spring-taybct-tools.version` 指向 tools 版本。
-- 版本基线以外的事实（如实际 Spring Boot / Spring Cloud 版本）一律从各仓库 `gradle.properties` / `pom.xml` 读取，不要在文档里照抄上一版本。
+- 第三方依赖版本由 `spring-taybct-tools-dependencies` BOM 统一管理（其 `build.gradle` 的 `dependencyManagement` 与同名 `pom.xml`）；cloud / single 根 pom 与 `gradle.properties` 只保留插件版本、构建属性、`java.version`、`spring-boot.version`、`spring-taybct-tools.version`。版本基线以外的事实（如实际 Spring Boot / Spring Cloud 版本）一律从 tools 的 BOM 声明或各仓库 `gradle.properties` / `pom.xml` 读取，不要在文档里照抄上一版本。
 
 ## 3. cloud 运行时
 
