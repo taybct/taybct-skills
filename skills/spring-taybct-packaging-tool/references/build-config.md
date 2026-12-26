@@ -16,7 +16,7 @@ Wrapper 优先：`gradlew` / `gradlew.bat`（Windows 用 `.bat`）、`mvnw` / `m
 - **Gradle**：`plugins { id 'org.springframework.boot' ... }` 或 `apply plugin: 'org.springframework.boot'`；`bootJar` 任务可用；多模块中只有可执行模块应用该插件。
   - 注意 `bootJar { enabled = true }` 与 `jar { enabled = false }` 的组合；若同时产生 `xxx-plain.jar`，它不是可执行 jar，交付时排除。
 - **Maven**：`pom.xml` 含 `org.springframework.boot:spring-boot-maven-plugin` 且配置 `<executions><execution><goals><goal>repackage</goal>`（Spring Boot 父 POM 可隐式绑定 repackage，同样视为已有）。
-- **源码包**：Gradle `java { withSourcesJar() }` 或 `tasks.register('sourcesJar', Jar)`；Maven `maven-source-plugin` 绑定 `jar-no-fork`。
+- **源码包（`*-sources.jar`）**：Gradle `java { withSourcesJar() }` 或 `tasks.register('sourcesJar', Jar)`；Maven `maven-source-plugin` 绑定 `jar-no-fork`。**仅当用户明确需要 `*-sources.jar` 时才配置与交付**；用户选"否"时不添加这些配置，并删除本次打包已生成的 `*-sources.jar`。源码包与可执行 jar 相互独立，不要把 `.java` 源码文件打进可执行 jar。
 - **资源排除**：Gradle `processResources { exclude '**/*.md', '**/*.sql' }`；Maven `<build><resources><resource><directory>src/main/resources</directory><excludes>...</excludes></resource></resources></build>`。
   - 自定义 `<resources>` 时**必须显式保留** `src/main/resources` 目录，否则 Spring Boot 默认资源配置会失效。
 
@@ -48,7 +48,7 @@ java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21) // 3.5.x -> 21；3.2.x -> 17；2.7.x -> 8
     }
-    withSourcesJar() // 仅当用户要求包含源码时添加
+    withSourcesJar() // 仅当用户要求 *-sources.jar 源码包时添加
 }
 
 processResources {
@@ -121,7 +121,7 @@ tasks.bootJar {
                 </execution>
             </executions>
         </plugin>
-        <!-- 仅当用户要求包含源码时添加 -->
+        <!-- 仅当用户要求 *-sources.jar 源码包时添加 -->
         <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-source-plugin</artifactId>
