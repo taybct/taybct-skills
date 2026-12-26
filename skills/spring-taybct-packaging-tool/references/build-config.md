@@ -16,8 +16,8 @@ Wrapper 优先：`gradlew` / `gradlew.bat`（Windows 用 `.bat`）、`mvnw` / `m
 - **Gradle**：`plugins { id 'org.springframework.boot' ... }` 或 `apply plugin: 'org.springframework.boot'`；`bootJar` 任务可用；多模块中只有可执行模块应用该插件。
   - 注意 `bootJar { enabled = true }` 与 `jar { enabled = false }` 的组合；若同时产生 `xxx-plain.jar`，它不是可执行 jar，交付时排除。
 - **Maven**：`pom.xml` 含 `org.springframework.boot:spring-boot-maven-plugin` 且配置 `<executions><execution><goals><goal>repackage</goal>`（Spring Boot 父 POM 可隐式绑定 repackage，同样视为已有）。
-- **源码包（`*-sources.jar`）**：Gradle `java { withSourcesJar() }` 或 `tasks.register('sourcesJar', Jar)`；Maven `maven-source-plugin` 绑定 `jar-no-fork`。**仅当用户明确需要 `*-sources.jar` 时才配置与交付**；用户选"否"时不添加这些配置，并删除本次打包已生成的 `*-sources.jar`。
-- **源码打进可执行 jar**：与 `*-sources.jar` 是两件独立的事，配置方式见 §6；用户要求"需要源码"时必须按 §6 配置，即使同时选择不需要 `*-sources.jar`。
+- **源码包（`*-sources.jar`）**：Gradle `java { withSourcesJar() }` 或 `tasks.register('sourcesJar', Jar)`；Maven `maven-source-plugin` 绑定 `jar-no-fork`。打包阶段不询问、不主动生成也不删除已生成的 `*-sources.jar`；**仅在用户选择「自己手动部署」并明确要求交付 `*-sources.jar` 时才配置与交付**，选"否"时删除本次打包已生成的 `*-sources.jar`。
+- **源码打进可执行 jar**：与 `*-sources.jar` 是两件独立的事，配置方式见 §6；阶段 2 A 用户要求"需要源码"时必须按 §6 配置，即使后续手动部署时选择不需要 `*-sources.jar`。
 - **资源排除**：Gradle `processResources { exclude '**/*.md', '**/*.sql' }`；Maven `<build><resources><resource><directory>src/main/resources</directory><excludes>...</excludes></resource></resources></build>`。
   - 自定义 `<resources>` 时**必须显式保留** `src/main/resources` 目录，否则 Spring Boot 默认资源配置会失效。
 
@@ -209,4 +209,4 @@ tasks.bootJar {
 3. **外置配置与内置配置**：按官方部署文档，`config/` 目录优先级高于 jar 内同名配置；排除资源文件时注意不要误删启动必需的 `application.yml` 默认值。
 4. **Gradle `plain.jar`**：`bootJar` 与 `jar` 同时启用时会产生 `xxx-plain.jar`，交付清单只把可执行 jar 作为主产物。
 5. **保留原有缩进与换行**：Windows 项目常见 CRLF，改动时保持原文件编码与换行符。
-6. **混淆两个源码选项**：A（源码进可执行 jar）与 B（`*-sources.jar`）可任意组合；只配 `withSourcesJar()` 不满足 A，只配 §6 不满足 B。
+6. **混淆两个源码选项与询问时机**：阶段 2 A（源码进可执行 jar）与阶段 4 手动部署时询问的 `*-sources.jar` 可任意组合，且不能提前在阶段 2 询问 `*-sources.jar`；只配 `withSourcesJar()` 不满足 A，只配 §6 不能产出 `*-sources.jar`。

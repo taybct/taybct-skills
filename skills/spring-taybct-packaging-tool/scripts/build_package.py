@@ -225,13 +225,13 @@ def main() -> int:
                     help="auto 也按 Gradle 优先；默认 gradle")
     ap.add_argument("--include-source-in-jar", choices=["yes", "no"], default="no",
                     help="是否把 .java 源码打进可执行 jar（与 --sources-jar 独立）")
-    ap.add_argument("--sources-jar", "--sources", dest="sources_jar", choices=["yes", "no"], default="no",
-                    help="是否生成并交付 *-sources.jar；默认 no，且会删除已生成的 *-sources.jar")
+    ap.add_argument("--sources-jar", "--sources", dest="sources_jar", choices=["yes", "no", "keep"], default="keep",
+                    help="是否交付 *-sources.jar：yes 生成并交付；no 不交付并删除已生成的；keep(默认) 不主动生成/不交付但保留已有，供手动部署交付阶段再询问")
     ap.add_argument("--exclude", default="", help="逗号分隔的资源排除扩展名或 glob，如 md,txt,**/application-local.yml")
     ap.add_argument("--out", required=True, help="产物交付目录")
     ap.add_argument("--json-out", help="JSON 报告输出路径")
     ap.add_argument("--offline", action="store_true", help="离线构建")
-    ap.add_argument("--collect-only", action="store_true", help="跳过构建，只清理源码包并收集现有产物")
+    ap.add_argument("--collect-only", action="store_true", help="跳过构建，按 --sources-jar 决定清理/补交源码包并收集现有产物")
     ap.add_argument("--dry-run", action="store_true", help="只检查配置并打印命令/将删除的源码包，不执行构建或删除")
     args = ap.parse_args()
 
@@ -243,12 +243,14 @@ def main() -> int:
     tool = resolve_tool(repo, args.tool)
     include_source_in_jar = args.include_source_in_jar == "yes"
     sources_jar = args.sources_jar == "yes"
+    delete_sources_jar = args.sources_jar == "no"
     excludes = [x.strip() for x in args.exclude.split(",") if x.strip()]
     out = Path(args.out).expanduser().resolve()
 
     result = {
         "repo": str(repo), "tool": tool, "include_source_in_jar": include_source_in_jar,
-        "sources_jar": sources_jar, "excludes": excludes,
+        "sources_jar_mode": args.sources_jar, "sources_jar": sources_jar,
+        "excludes": excludes,
         "status": "ok", "command": [], "issues": [], "warnings": [], "artifacts": [],
         "source_in_jar_check": [], "log_tail": "",
         "removed_sources_jars": [], "would_remove_sources_jars": [],
@@ -265,8 +267,8 @@ def main() -> int:
         elif result["issues"]:
             result["status"] = "need_config"
 
-    # 清理逻辑只受 --sources-jar 控制，与 --include-source-in-jar 无关
-    if not sources_jar:
+    # 清理逻辑只受 --sources-jar=no 控制，与 --include-source-in-jar 无关
+    if delete_sources_jar:
         pending = find_sources_jars(repo, out)
         if args.dry_run:
             result["would_remove_sources_jars"] = remove_sources_jars(pending, dry_run=True)
@@ -283,7 +285,7 @@ def main() -> int:
             if code != 0:
                 result["status"] = "build_failed"
                 result["exit_code"] = code
-            elif not sources_jar:
+            elif delete_sources_jar:
                 # 构建可能新生成 *-sources.jar（如项目配置了 withSourcesJar），构建后立即删除
                 result["removed_sources_jars"] += [
                     p for p in remove_sources_jars(find_sources_jars(repo, out))

@@ -18,10 +18,10 @@ agent_created: true
 6. **凭据不落盘、不回显**：Docker 地址/用户名/密码、自定义包仓库地址/用户名/密码/token 只从用户输入或环境变量获取，用 `--password-stdin` / 环境变量传递；不得写入仓库文件、部署文档、日志或提交历史，不得在回复中回显明文。
 7. **部署文档任何选择都必须产出**：即使用户选 A 手动部署或 D 自定义，也要生成包含环境、中间件、启动脚本、注意事项的完整部署文档并交给用户。
 8. **如实报告**：探测、配置补齐、打包、镜像构建、推送任一环节失败，必须说明失败阶段与原因，不得把未验证的产物描述为已验证。
-9. **两个源码选项必须分开处理、互不耦合**：
-   - **源码打进可执行 jar**（阶段 2 A）：把 `.java` 源文件复制进可执行 jar 内部（如 `BOOT-INF/classes/src/main/java/`），与是否生成 `*-sources.jar` 无关；用户选"需要源码"时即使选了不需要 `*-sources.jar`，可执行 jar 内也必须含源码。
-   - **是否生成/交付 `*-sources.jar`**（阶段 2 B）：选"否"时不生成、不交付，并删除本次打包已生成的 `*-sources.jar`；删除范围仅限构建目录（`target/`、`build/libs/`）与本次交付目录（`--out`），不得触碰项目内其他 jar、git 跟踪文件或用户手工放置的文件。
-   - 打包后用 `zipfile` 抽检可执行 jar 内的 `.java` 文件数量，如实写入报告并核对 A 项结果。
+9. **两个源码选项分开处理、互不耦合，且询问时机不同**：
+   - **源码打进可执行 jar**（阶段 2 A，对应原始需求第 4 点 A）：把 `.java` 源文件复制进可执行 jar 内部（如 `BOOT-INF/classes/src/main/java/`），与是否交付 `*-sources.jar` 无关；用户选"需要源码"时，即使后续在手动部署交付时选了不需要 `*-sources.jar`，可执行 jar 内也必须含源码。
+   - **是否交付 `*-sources.jar`**（阶段 4 选 A 自己手动部署后再问）：打包阶段不询问、不主动删除已生成的 `*-sources.jar`；用户选手动部署时再单独询问是否一并交付，选"否"才不交付并删除本次打包已生成的 `*-sources.jar`；删除范围仅限构建目录（`target/`、`build/libs/`）与本次交付目录（`--out`），不得触碰项目内其他 jar、git 跟踪文件或用户手工放置的文件。
+   - 打包后用 `zipfile` 抽检可执行 jar 内的 `.java` 文件数量，如实写入报告并核对阶段 2 A 项结果。
 
 ## 阶段 0：询问项目路径（必做，第一句）
 
@@ -44,37 +44,33 @@ python scripts/inspect_project.py --repo <项目绝对路径> --out <工作区>/
 | 缺少打包配置 | 先按红线 4 新建本地分支，再补齐最小配置（Gradle `org.springframework.boot` + `java`；Maven `spring-boot-maven-plugin`） |
 | 多模块项目 | 识别可执行模块（含 `SpringBootApplication` / 已配置 bootJar 的模块），只把可执行 jar 作为交付产物；`plain.jar`、`-sources.jar`、`-javadoc.jar` 单独列出 |
 
-## 阶段 2：询问打包选项（必问三项，彼此独立）
+## 阶段 2：询问打包选项（必问两项，对应原始需求第 4 点）
 
 一次性询问用户：
 
-- **A. 是否需要把源码（`.java` 源文件）打进可执行 jar？**（对应原始需求第 4 点 A）
+- **A. 是否需要包含源码（把 `.java` 源文件打进可执行 jar）？**
   - **是**：在可执行 jar 内附带源码（Gradle `bootJar { from(...) { into 'BOOT-INF/classes/src/main/java' } }`；Maven `maven-resources-plugin` 复制到 `${project.build.outputDirectory}/src/main/java`），详见 `references/build-config.md` §6。
   - **否**：可执行 jar 只含编译后的 class 与 resources，不含 `.java` 源文件。
-- **B. 是否需要生成并交付 `*-sources.jar` 源码包？**（与 A 无关；手动部署默认推荐"否"，交付物更少）
-  - **是**：生成并交付 `*-sources.jar`；Gradle 加 `java { withSourcesJar() }` / `tasks.register('sourcesJar')`，Maven 加 `maven-source-plugin`。
-  - **否**：不生成、不交付 `*-sources.jar`；**删除本次打包已生成的全部 `*-sources.jar`**（构建目录与交付目录均清理）。
-  - 明确区分：A 决定可执行 jar 内部是否含源码；B 决定是否额外产出一个 `*-sources.jar`。例如 A=是、B=否 时，源码在可执行 jar 内，且不存在也不交付 `*-sources.jar`。
-- **C. `resources` 下默认全部资源文件都会打进 jar，需要排除哪些类型的文件？** 给出常见候选（`*.md`、`*.txt`、`*.properties` 本地配置、`application-local.yml`、`*.sql`、`*.pem`/`*.jks` 测试证书、`.gitkeep`、`*.bak` 等）并允许用户自定义扩展名或相对路径；用户答"不排除"则保持默认全打包。
+- **B. `resources` 下默认全部资源文件都会打进 jar，需要排除哪些类型的文件？** 给出常见候选（`*.md`、`*.txt`、`*.properties` 本地配置、`application-local.yml`、`*.sql`、`*.pem`/`*.jks` 测试证书、`.gitkeep`、`*.bak` 等）并允许用户自定义扩展名或相对路径；用户答"不排除"则保持默认全打包。
 
-若用户所选的 A/B/C 当前构建配置未支持，按红线 4 建分支后最小化补齐对应配置，修改后重新探测确认。
+> 本阶段**不问** `*-sources.jar`；该问题留到阶段 4 用户选择「自己手动部署」之后再问。
+
+若用户所选的 A/B 当前构建配置未支持，按红线 4 建分支后最小化补齐对应配置，修改后重新探测确认。
 
 ## 阶段 3：执行打包并交付产物
 
 ```bash
 python scripts/build_package.py --repo <项目绝对路径> \
-    --tool gradle|maven --include-source-in-jar no|yes --sources-jar no|yes \
+    --tool gradle|maven --include-source-in-jar no|yes \
     --exclude "md,txt,sql" --out <工作区>/dist --json-out <工作区>/artifacts.json
 ```
 
-- `--include-source-in-jar`（阶段 2 A）与 `--sources-jar`（阶段 2 B）**互相独立**：
-  - `--include-source-in-jar=yes` 要求构建配置把 `.java` 复制进可执行 jar；`no` 则不要求（若项目已有该配置且不希望带源码，需在分支内移除）。
-  - `--sources-jar` 默认 `no`：`no` 时构建命令不触发 `sourcesJar`，并删除构建目录与 `--out` 中已生成的 `*-sources.jar`；`yes` 时才生成并交付 `*-sources.jar`。
+- 默认 `--sources-jar=keep`：不主动触发 `sourcesJar`、不交付 `*-sources.jar`，但**保留**项目构建配置自然产出的 `*-sources.jar`，供阶段 4 手动部署时询问用户是否需要交付。
+- `--include-source-in-jar=yes` 要求构建配置把 `.java` 复制进可执行 jar；`no` 则不要求（若项目已有该配置且不希望带源码，需在分支内移除）。它与 `*-sources.jar` 是否交付完全无关。
 - 默认 Gradle：`gradlew clean bootJar`（Windows 自动选 `gradlew.bat`，无 wrapper 时用已安装的 `gradle`）；Maven：`mvn -B clean package -DskipTests`。
-- 脚本先检查配置是否覆盖用户所选的「源码进可执行 jar / `*-sources.jar` / 资源排除」；若 `issues` 含 `need_config`，**不得直接构建**，先按红线 4 建分支补齐配置再重跑。
-- 脚本把所有可执行 jar 复制到 `--out` 目录（不改动原构建目录），区分主产物与源码包，输出相对路径、绝对路径、大小、模块名；报告中的 `removed_sources_jars` 列出被删除的 `*-sources.jar`，`source_in_jar_check` 列出每个可执行 jar 内 `.java` 文件的抽检结果。
-- 已完成构建、只需清理 `*-sources.jar` 并整理交付目录时，加 `--collect-only` 跳过重复构建。
-- 用 `present_files` 把全部主产物 jar（及用户要求的源码包）交给用户；微服务项目列出每个 jar 对应模块，单体项目列出唯一 jar。
+- 脚本先检查配置是否覆盖用户所选的「源码进可执行 jar / 资源排除」；若 `issues` 含 `need_config`，**不得直接构建**，先按红线 4 建分支补齐配置再重跑。
+- 脚本把所有可执行 jar 复制到 `--out` 目录（不改动原构建目录），输出相对路径、绝对路径、大小、模块名；报告中的 `source_in_jar_check` 列出每个可执行 jar 内 `.java` 文件的抽检结果。
+- 用 `present_files` 把全部主产物 jar 交给用户；微服务项目列出每个 jar 对应模块，单体项目列出唯一 jar。
 - 打包失败时定位根因一次性修复并重跑，不反复小修小补。
 
 ## 阶段 4：询问交付方式（必问，四选一）
@@ -84,7 +80,7 @@ python scripts/build_package.py --repo <项目绝对路径> \
 > C. 发送到自定义包仓库
 > D. 其他（用户自己说明）
 
-**无论选哪项，都进入阶段 5 生成部署文档。** 选择 B/C/D 时按阶段 6 执行对应交付。
+**选 A 时**，紧接着再单独询问：**是否需要一并交付 `*-sources.jar` 源码包？**（默认推荐"否"，避免交付内容过多；详见阶段 6 A）。**无论选哪项，都进入阶段 5 生成部署文档。** 选择 B/C/D 时按阶段 6 执行对应交付。
 
 ## 阶段 5：生成完整部署方案文档（必做）
 
@@ -127,11 +123,14 @@ python scripts/generate_deploy_doc.py --repo <项目绝对路径> \
 
 ### A. 自己手动部署
 
-不执行任何远程操作，只交付 jar 与阶段 5 的部署文档；文档中明确手动上传、配置外置、启动/停止/日志清理命令。
+1. **追加询问 `*-sources.jar`**：是否需要一并交付 `*-sources.jar` 源码包？（建议推荐"否"）
+   - **是**：用 `--collect-only --sources-jar yes` 把构建目录已生成的 `*-sources.jar` 复制到交付目录，用 `present_files` 一并交付；若构建目录没有现成的 `*-sources.jar`（项目未配置 `withSourcesJar()` / `maven-source-plugin`），按红线 4 建分支补齐配置并重新打包生成后再交付。
+   - **否**：用 `--collect-only --sources-jar no` 不交付，并删除构建目录（`target/`、`build/libs/`）与本次交付目录（`--out`）中已生成的全部 `*-sources.jar`（报告 `removed_sources_jars` 列出删除路径）；可执行 jar 内按阶段 2 A 的决定保留或不保留 `.java` 源码，不受本项影响。
+2. 不执行任何远程操作，只交付可执行 jar（及用户确认需要的 `*-sources.jar`）与阶段 5 的部署文档；文档中明确手动上传、配置外置、启动/停止/日志清理命令。
 
 ## 汇报格式
 
-交付时给出：项目路径与构建工具、分支与配置改动、打包选项（源码/资源排除）、产物清单与绝对路径、部署文档路径、交付方式执行结果（镜像/仓库地址与验证状态）、未处理项与原因。
+交付时给出：项目路径与构建工具、分支与配置改动、打包选项（源码进可执行 jar / 资源排除 / 手动部署时是否交付 `*-sources.jar`）、产物清单与绝对路径、部署文档路径、交付方式执行结果（镜像/仓库地址与验证状态）、未处理项与原因。
 
 ## 资源索引
 
