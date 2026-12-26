@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""执行 Gradle(默认优先) / Maven 打包，按需清理 *-sources.jar 并交付可执行 jar。"""
+"""执行 Gradle(默认优先) / Maven 打包，独立控制源码进可执行 jar 与 *-sources.jar，并交付产物。"""
 from __future__ import annotations
 
 import argparse
@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 SKIP_DIRS = {".git", ".gradle", ".mvn", "node_modules", ".idea", ".taybct"}
@@ -83,43 +84,72 @@ def remove_sources_jars(paths: list[Path], dry_run: bool = False) -> list[str]:
     return handled
 
 
-def check_config(repo: Path, tool: str, sources_jar: bool, excludes: list[str]) -> list[dict]:
+def check_jar_sources(path: Path) -> dict:
+    """抽检可执行 jar 内是否包含 .java 源文件。"""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            java_entries = [n for n in zf.namelist() if n.endswith(".java")]
+        return {"name": path.name, "java_count": len(java_entries), "sample": java_entries[:5]}
+    except (OSError, zipfile.BadZipFile) as exc:
+        return {"name": path.name, "java_count": -1, "error": str(exc)}
+
+
+def has_source_in_jar_config(texts: dict[str, str], tool: str) -> bool:
+    if tool == "gradle":
+        return any(
+            ("BOOT-INF/classes/src/main/java" in t or "from(sourceSets.main.java" in t or
+             "from(sourceSets[\"main\"].java" in t or ("bootJar" in t and "src/main/java" in t))
+            for r, t in texts.items() if "build.gradle" in r or "build.gradle.kts" in r
+        )
+    return any(
+        ("maven-resources-plugin" in t and "copy-resources" in t and "src/main/java" in t)
+        for r, t in texts.items() if "pom.xml" in r
+    )
+
+
+def check_config(repo: Path, tool: str, include_source_in_jar: bool,
+                 sources_jar: bool, excludes: list[str]) -> tuple[list[dict], list[str]]:
     issues: list[dict] = []
+    warnings: list[str] = []
     files = [p for p in repo.rglob("*") if p.is_file() and p.name in
              ("pom.xml", "build.gradle", "build.gradle.kts") and not any(s in p.parts for s in SKIP_DIRS)]
     texts = {str(p.relative_to(repo)).replace("\\", "/"): read_text(p) for p in files}
+    gradle_texts = [t for r, t in texts.items() if "build.gradle" in r or "build.gradle.kts" in r]
+    pom_texts = [t for r, t in texts.items() if "pom.xml" in r]
 
     if tool == "gradle":
-        boot = [r for r, t in texts.items() if ("build.gradle" in r or "build.gradle.kts" in r)
-                and "org.springframework.boot" in t]
-        if not boot:
+        if not any("org.springframework.boot" in t for t in gradle_texts):
             issues.append({"code": "need_config", "detail": "缺少 Gradle org.springframework.boot 插件配置",
                            "fix": "参考 references/build-config.md §4 补齐 bootJar 配置（先新建本地分支）"})
-        if sources_jar and not any("withSourcesJar" in t or "sourcesJar" in t for r, t in texts.items()
-                                   if "build.gradle" in r or "build.gradle.kts" in r):
+        if sources_jar and not any("withSourcesJar" in t or "sourcesJar" in t for t in gradle_texts):
             issues.append({"code": "need_config", "detail": "Gradle 未配置 sourcesJar / withSourcesJar",
                            "fix": "在 java 块添加 withSourcesJar()（先新建本地分支）"})
         if excludes:
-            gradle_texts = [t for r, t in texts.items() if "build.gradle" in r or "build.gradle.kts" in r]
-            missing = [e for e in excludes if not any(f"exclude" in t and (e in t or f"*.{e}" in t) for t in gradle_texts)]
+            missing = [e for e in excludes if not any("exclude" in t and (e in t or f"*.{e}" in t) for t in gradle_texts)]
             if missing:
                 issues.append({"code": "need_config", "detail": f"Gradle 资源配置未包含排除规则: {missing}",
                                "fix": "在 processResources 中添加 exclude（先新建本地分支）"})
     elif tool == "maven":
-        boot = [r for r, t in texts.items() if "pom.xml" in r and "spring-boot-maven-plugin" in t]
-        if not boot:
+        if not any("spring-boot-maven-plugin" in t for t in pom_texts):
             issues.append({"code": "need_config", "detail": "缺少 spring-boot-maven-plugin 配置",
                            "fix": "参考 references/build-config.md §5 补齐 repackage 配置（先新建本地分支）"})
-        if sources_jar and not any("maven-source-plugin" in t for r, t in texts.items() if "pom.xml" in r):
+        if sources_jar and not any("maven-source-plugin" in t for t in pom_texts):
             issues.append({"code": "need_config", "detail": "Maven 未配置 maven-source-plugin",
                            "fix": "添加 maven-source-plugin 的 jar-no-fork（先新建本地分支）"})
         if excludes:
-            pom_texts = [t for r, t in texts.items() if "pom.xml" in r]
             missing = [e for e in excludes if not any("<excludes>" in t and (f"*.{e}" in t or e in t) for t in pom_texts)]
             if missing:
                 issues.append({"code": "need_config", "detail": f"Maven 资源配置未包含排除规则: {missing}",
                                "fix": "在 <resources><excludes> 中添加（先新建本地分支）"})
-    return issues
+
+    configured = has_source_in_jar_config(texts, tool)
+    if include_source_in_jar and not configured:
+        ref = "§6.1" if tool == "gradle" else "§6.2"
+        issues.append({"code": "need_config", "detail": "缺少「源码打进可执行 jar」的构建配置",
+                       "fix": f"参考 references/build-config.md {ref} 配置把 src/main/java 复制到 BOOT-INF/classes/src/main/java（先新建本地分支）"})
+    elif not include_source_in_jar and configured:
+        warnings.append("项目现有构建配置会把 .java 打进可执行 jar，与 --include-source-in-jar=no 不一致；如需移除请在新建分支后按 references/build-config.md §6 调整")
+    return issues, warnings
 
 
 def resolve_tool(repo: Path, requested: str) -> str:
@@ -157,7 +187,8 @@ def build_command(repo: Path, tool: str, sources_jar: bool, offline: bool) -> li
     return args
 
 
-def collect_artifacts(repo: Path, out: Path, sources_jar: bool, since: float | None) -> tuple[list[dict], int]:
+def collect_artifacts(repo: Path, out: Path, sources_jar: bool,
+                      since: float | None) -> tuple[list[dict], int, list[dict]]:
     jars = find_jars(repo)
     if since is not None:
         recent = [p for p in jars if p.stat().st_mtime >= since]
@@ -166,21 +197,25 @@ def collect_artifacts(repo: Path, out: Path, sources_jar: bool, since: float | N
     main_count = sum(1 for p in jars if classify(p) == "main")
     picked = [p for p in jars if classify(p) in ("main", "sources") and (sources_jar or classify(p) == "main")]
     artifacts: list[dict] = []
+    source_checks: list[dict] = []
     for p in picked:
         module = p.parent.parent.name if p.parent.name in ("libs", "target") else p.parent.name
         dest = out / p.name
         if dest.exists():
             dest = out / f"{module}-{p.name}"
         shutil.copy2(p, dest)
+        kind = classify(p)
         artifacts.append({
-            "kind": classify(p),
+            "kind": kind,
             "module": module,
             "name": p.name,
             "built_path": str(p),
             "delivered_path": str(dest),
             "size_bytes": dest.stat().st_size,
         })
-    return artifacts, main_count
+        if kind == "main":
+            source_checks.append(check_jar_sources(dest))
+    return artifacts, main_count, source_checks
 
 
 def main() -> int:
@@ -188,6 +223,8 @@ def main() -> int:
     ap.add_argument("--repo", required=True, help="项目绝对路径")
     ap.add_argument("--tool", choices=["auto", "gradle", "maven"], default="gradle",
                     help="auto 也按 Gradle 优先；默认 gradle")
+    ap.add_argument("--include-source-in-jar", choices=["yes", "no"], default="no",
+                    help="是否把 .java 源码打进可执行 jar（与 --sources-jar 独立）")
     ap.add_argument("--sources-jar", "--sources", dest="sources_jar", choices=["yes", "no"], default="no",
                     help="是否生成并交付 *-sources.jar；默认 no，且会删除已生成的 *-sources.jar")
     ap.add_argument("--exclude", default="", help="逗号分隔的资源排除扩展名或 glob，如 md,txt,**/application-local.yml")
@@ -204,20 +241,23 @@ def main() -> int:
         return 2
 
     tool = resolve_tool(repo, args.tool)
+    include_source_in_jar = args.include_source_in_jar == "yes"
     sources_jar = args.sources_jar == "yes"
     excludes = [x.strip() for x in args.exclude.split(",") if x.strip()]
     out = Path(args.out).expanduser().resolve()
 
     result = {
-        "repo": str(repo), "tool": tool, "sources_jar": sources_jar, "excludes": excludes,
-        "status": "ok", "command": [], "issues": [], "artifacts": [], "log_tail": "",
+        "repo": str(repo), "tool": tool, "include_source_in_jar": include_source_in_jar,
+        "sources_jar": sources_jar, "excludes": excludes,
+        "status": "ok", "command": [], "issues": [], "warnings": [], "artifacts": [],
+        "source_in_jar_check": [], "log_tail": "",
         "removed_sources_jars": [], "would_remove_sources_jars": [],
     }
     if tool == "none":
         result["status"] = "need_config"
         result["issues"].append({"code": "need_config", "detail": "未找到 Maven/Gradle 构建文件"})
     elif not args.collect_only:
-        result["issues"] = check_config(repo, tool, sources_jar, excludes)
+        result["issues"], result["warnings"] = check_config(repo, tool, include_source_in_jar, sources_jar, excludes)
         cmd = build_command(repo, tool, sources_jar, args.offline)
         result["command"] = cmd
         if args.dry_run:
@@ -225,7 +265,7 @@ def main() -> int:
         elif result["issues"]:
             result["status"] = "need_config"
 
-    # 清理逻辑不依赖构建是否执行：用户不需要 *-sources.jar 时始终清理
+    # 清理逻辑只受 --sources-jar 控制，与 --include-source-in-jar 无关
     if not sources_jar:
         pending = find_sources_jars(repo, out)
         if args.dry_run:
@@ -250,7 +290,14 @@ def main() -> int:
                     if p not in result["removed_sources_jars"]
                 ]
         if result["status"] == "ok":
-            result["artifacts"], main_count = collect_artifacts(repo, out, sources_jar, since)
+            result["artifacts"], main_count, result["source_in_jar_check"] = collect_artifacts(
+                repo, out, sources_jar, since
+            )
+            for chk in result["source_in_jar_check"]:
+                if include_source_in_jar and chk.get("java_count") == 0:
+                    result["warnings"].append(f"{chk['name']} 未检测到 .java 源码，与 --include-source-in-jar=yes 不一致")
+                elif not include_source_in_jar and chk.get("java_count", 0) > 0:
+                    result["warnings"].append(f"{chk['name']} 检测到 {chk['java_count']} 个 .java 文件，与 --include-source-in-jar=no 不一致")
             if main_count == 0:
                 result["status"] = "no_main_jar"
 

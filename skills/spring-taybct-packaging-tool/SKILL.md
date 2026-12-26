@@ -12,13 +12,16 @@ agent_created: true
 
 1. **阶段 0 第一个问题固定是项目路径**：未得到用户明确的项目绝对路径前，不探测、不构建、不改任何文件。
 2. **双构建默认 Gradle**：同时存在 `pom.xml` 与 `build.gradle` / `build.gradle.kts` 时，默认使用 Gradle 打包；只有用户明确指定 Maven 才改用 Maven。
-3. **已有打包配置不覆盖**：现有 `spring-boot-maven-plugin` / `org.springframework.boot` 插件与 `bootJar` 配置可正常工作时，原样使用；只有缺失或无法满足用户要求（源码包、资源排除）时才最小化补齐。
+3. **已有打包配置不覆盖**：现有 `spring-boot-maven-plugin` / `org.springframework.boot` 插件与 `bootJar` 配置可正常工作时，原样使用；只有缺失或无法满足用户要求（源码打进可执行 jar、`*-sources.jar` 源码包、资源排除）时才最小化补齐。
 4. **改任何项目文件前必须先新建本地分支**（用户强制协作规约）：含补齐构建配置、排除 resources、新增 Dockerfile / 启动脚本 / 配置等。基线映射：`spring-taybct-tools` → `dev`；`spring-taybct-cloud` → `cloud`；`spring-taybct-single` → `single`；其余仓库按各自默认主干（`main` 优先，其次 `master`）。不得直接在基线分支改；工作区已有未提交改动时先告知并只处理本次相关文件，禁止 `git add -A`、未跟踪文件一律不动。
 5. **合并远端基线最新代码后再提交/推送**：补丁在本地分支验证通过后，先 `git fetch` + `git merge` 远端对应基线分支，确认无冲突再合并回基线分支；推送前再次向用户确认目标远端与分支。
 6. **凭据不落盘、不回显**：Docker 地址/用户名/密码、自定义包仓库地址/用户名/密码/token 只从用户输入或环境变量获取，用 `--password-stdin` / 环境变量传递；不得写入仓库文件、部署文档、日志或提交历史，不得在回复中回显明文。
 7. **部署文档任何选择都必须产出**：即使用户选 A 手动部署或 D 自定义，也要生成包含环境、中间件、启动脚本、注意事项的完整部署文档并交给用户。
 8. **如实报告**：探测、配置补齐、打包、镜像构建、推送任一环节失败，必须说明失败阶段与原因，不得把未验证的产物描述为已验证。
-9. **源码包按需交付与清理**：用户选择不需要 `*-sources.jar` 时，不仅要跳过交付，还必须删除本次打包已生成的 `*-sources.jar`；删除范围仅限构建目录（`target/`、`build/libs/`）与本次交付目录（`--out`），不得触碰项目内其他 jar、git 跟踪文件或用户手工放置的文件。源码包与可执行 jar 相互独立，不得把 `.java` 源码文件混入可执行 jar。
+9. **两个源码选项必须分开处理、互不耦合**：
+   - **源码打进可执行 jar**（阶段 2 A）：把 `.java` 源文件复制进可执行 jar 内部（如 `BOOT-INF/classes/src/main/java/`），与是否生成 `*-sources.jar` 无关；用户选"需要源码"时即使选了不需要 `*-sources.jar`，可执行 jar 内也必须含源码。
+   - **是否生成/交付 `*-sources.jar`**（阶段 2 B）：选"否"时不生成、不交付，并删除本次打包已生成的 `*-sources.jar`；删除范围仅限构建目录（`target/`、`build/libs/`）与本次交付目录（`--out`），不得触碰项目内其他 jar、git 跟踪文件或用户手工放置的文件。
+   - 打包后用 `zipfile` 抽检可执行 jar 内的 `.java` 文件数量，如实写入报告并核对 A 项结果。
 
 ## 阶段 0：询问项目路径（必做，第一句）
 
@@ -41,30 +44,35 @@ python scripts/inspect_project.py --repo <项目绝对路径> --out <工作区>/
 | 缺少打包配置 | 先按红线 4 新建本地分支，再补齐最小配置（Gradle `org.springframework.boot` + `java`；Maven `spring-boot-maven-plugin`） |
 | 多模块项目 | 识别可执行模块（含 `SpringBootApplication` / 已配置 bootJar 的模块），只把可执行 jar 作为交付产物；`plain.jar`、`-sources.jar`、`-javadoc.jar` 单独列出 |
 
-## 阶段 2：询问打包选项（必问两项）
+## 阶段 2：询问打包选项（必问三项，彼此独立）
 
 一次性询问用户：
 
-- **A. 是否需要生成并交付 `*-sources.jar` 源码包？**（手动部署默认推荐"否"，交付物更少）
+- **A. 是否需要把源码（`.java` 源文件）打进可执行 jar？**（对应原始需求第 4 点 A）
+  - **是**：在可执行 jar 内附带源码（Gradle `bootJar { from(...) { into 'BOOT-INF/classes/src/main/java' } }`；Maven `maven-resources-plugin` 复制到 `${project.build.outputDirectory}/src/main/java`），详见 `references/build-config.md` §6。
+  - **否**：可执行 jar 只含编译后的 class 与 resources，不含 `.java` 源文件。
+- **B. 是否需要生成并交付 `*-sources.jar` 源码包？**（与 A 无关；手动部署默认推荐"否"，交付物更少）
   - **是**：生成并交付 `*-sources.jar`；Gradle 加 `java { withSourcesJar() }` / `tasks.register('sourcesJar')`，Maven 加 `maven-source-plugin`。
-  - **否**：不生成、不交付 `*-sources.jar`；**删除本次打包已生成的全部 `*-sources.jar`**（构建目录与交付目录均清理），最终只交付可执行 jar。
-  - 明确告知用户：源码包是独立的 jar，不影响可执行 jar 运行；可执行 jar 内只放运行所需的 class 与资源，不应混入 `.java` 源码文件。
-- **B. `resources` 下默认全部资源文件都会打进 jar，需要排除哪些类型的文件？** 给出常见候选（`*.md`、`*.txt`、`*.properties` 本地配置、`application-local.yml`、`*.sql`、`*.pem`/`*.jks` 测试证书、`.gitkeep`、`*.bak` 等）并允许用户自定义扩展名或相对路径；用户答"不排除"则保持默认全打包。
+  - **否**：不生成、不交付 `*-sources.jar`；**删除本次打包已生成的全部 `*-sources.jar`**（构建目录与交付目录均清理）。
+  - 明确区分：A 决定可执行 jar 内部是否含源码；B 决定是否额外产出一个 `*-sources.jar`。例如 A=是、B=否 时，源码在可执行 jar 内，且不存在也不交付 `*-sources.jar`。
+- **C. `resources` 下默认全部资源文件都会打进 jar，需要排除哪些类型的文件？** 给出常见候选（`*.md`、`*.txt`、`*.properties` 本地配置、`application-local.yml`、`*.sql`、`*.pem`/`*.jks` 测试证书、`.gitkeep`、`*.bak` 等）并允许用户自定义扩展名或相对路径；用户答"不排除"则保持默认全打包。
 
-若用户要求 `*-sources.jar` 或排除资源，且当前构建配置未支持，按红线 4 建分支后修改构建配置（Gradle `processResources { exclude ... }` / Maven `<resources><excludes>`），修改后重新探测确认。
+若用户所选的 A/B/C 当前构建配置未支持，按红线 4 建分支后最小化补齐对应配置，修改后重新探测确认。
 
 ## 阶段 3：执行打包并交付产物
 
 ```bash
 python scripts/build_package.py --repo <项目绝对路径> \
-    --tool gradle|maven --sources-jar no|yes --exclude "md,txt,sql" \
-    --out <工作区>/dist --json-out <工作区>/artifacts.json
+    --tool gradle|maven --include-source-in-jar no|yes --sources-jar no|yes \
+    --exclude "md,txt,sql" --out <工作区>/dist --json-out <工作区>/artifacts.json
 ```
 
-- `--sources-jar` 默认 `no`：`no` 时构建命令不触发 `sourcesJar`，并删除构建目录与 `--out` 中已生成的 `*-sources.jar`；`yes` 时才生成并交付 `*-sources.jar`。
+- `--include-source-in-jar`（阶段 2 A）与 `--sources-jar`（阶段 2 B）**互相独立**：
+  - `--include-source-in-jar=yes` 要求构建配置把 `.java` 复制进可执行 jar；`no` 则不要求（若项目已有该配置且不希望带源码，需在分支内移除）。
+  - `--sources-jar` 默认 `no`：`no` 时构建命令不触发 `sourcesJar`，并删除构建目录与 `--out` 中已生成的 `*-sources.jar`；`yes` 时才生成并交付 `*-sources.jar`。
 - 默认 Gradle：`gradlew clean bootJar`（Windows 自动选 `gradlew.bat`，无 wrapper 时用已安装的 `gradle`）；Maven：`mvn -B clean package -DskipTests`。
-- 脚本先检查配置是否覆盖用户所选的源码包与资源排除；若 `issues` 含 `need_config`，**不得直接构建**，先按红线 4 建分支补齐配置再重跑。
-- 脚本把所有可执行 jar 复制到 `--out` 目录（不改动原构建目录），区分主产物与源码包，输出相对路径、绝对路径、大小、模块名；报告中的 `removed_sources_jars` 列出被删除的源码包路径。
+- 脚本先检查配置是否覆盖用户所选的「源码进可执行 jar / `*-sources.jar` / 资源排除」；若 `issues` 含 `need_config`，**不得直接构建**，先按红线 4 建分支补齐配置再重跑。
+- 脚本把所有可执行 jar 复制到 `--out` 目录（不改动原构建目录），区分主产物与源码包，输出相对路径、绝对路径、大小、模块名；报告中的 `removed_sources_jars` 列出被删除的 `*-sources.jar`，`source_in_jar_check` 列出每个可执行 jar 内 `.java` 文件的抽检结果。
 - 已完成构建、只需清理 `*-sources.jar` 并整理交付目录时，加 `--collect-only` 跳过重复构建。
 - 用 `present_files` 把全部主产物 jar（及用户要求的源码包）交给用户；微服务项目列出每个 jar 对应模块，单体项目列出唯一 jar。
 - 打包失败时定位根因一次性修复并重跑，不反复小修小补。

@@ -115,6 +115,7 @@ def detect_build(repo: Path) -> dict:
     maven_boot_plugins = []
     maven_source_plugins = []
     gradle_sources = []
+    source_in_jar_configs = []
     java_versions = []
     main_classes = []
 
@@ -127,6 +128,8 @@ def detect_build(repo: Path) -> dict:
                 maven_boot_plugins.append(rel)
             if "maven-source-plugin" in txt:
                 maven_source_plugins.append(rel)
+            if "maven-resources-plugin" in txt and "copy-resources" in txt and "src/main/java" in txt:
+                source_in_jar_configs.append(rel)
             for m in re.findall(r"<java\.version>\s*([^<\s]+)", txt):
                 java_versions.append(f"{rel}: {m}")
             for m in re.findall(r"<maven\.compiler\.(?:source|target|release)>\s*([^<\s]+)", txt):
@@ -137,6 +140,8 @@ def detect_build(repo: Path) -> dict:
                 gradle_boot_plugins.append(rel)
             if "withSourcesJar" in txt or "sourcesJar" in txt:
                 gradle_sources.append(rel)
+            if "BOOT-INF/classes/src/main/java" in txt or ("bootJar" in txt and "src/main/java" in txt):
+                source_in_jar_configs.append(rel)
             for m in re.findall(r"(?:JavaLanguageVersion\.of\(|sourceCompatibility\s*=\s*|languageVersion\s*=\s*)(?:JavaLanguageVersion\.of\()?['\"]?(1[78]|21|22|23|11|8)", txt):
                 java_versions.append(f"{rel}: {m}")
         elif f.name in ("settings.gradle", "settings.gradle.kts"):
@@ -163,6 +168,9 @@ def detect_build(repo: Path) -> dict:
         "java_version_hints": java_versions[:30],
         "packaging_config_present": bool(maven_boot_plugins or gradle_boot_plugins),
         "sources_config_present": bool(maven_source_plugins or gradle_sources),
+        "sources_jar_config_present": bool(maven_source_plugins or gradle_sources),
+        "source_in_jar_configs": sorted(set(source_in_jar_configs)),
+        "source_in_jar_config_present": bool(source_in_jar_configs),
     }
 
 
