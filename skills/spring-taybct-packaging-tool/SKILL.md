@@ -1,6 +1,6 @@
 ---
 name: spring-taybct-packaging-tool
-description: This skill should be used when the user wants to package a Spring Boot / Spring TayBct project into runnable JAR(s) and optionally deliver them to a deployment target（打包 Spring Boot 项目、产出 jar 包、补齐打包配置、包含源码包、排除 resources 资源、推送到 Docker 或自定义包仓库、生成完整部署方案文档）。触发词：打包项目、打 jar 包、构建产物、部署包、发到 docker、推送镜像、推送包仓库、生成部署文档。适用于 Maven / Gradle / 双构建项目，尤其是 spring-taybct-tools / cloud / single 及其生成项目；不适用于框架版本发版（用 spring-taybct-release）、JavaDoc 检查（用 java-doc-checker）、许可证合规（用 license-compliance）。
+description: This skill should be used when the user wants to package a Spring Boot / Spring TayBct project into runnable JAR(s) and optionally deliver them to a deployment target（打包 Spring Boot 项目、产出 jar 包、补齐打包配置、把源码打进可执行 jar、排除 resources 资源、手动部署时按需交付 *-sources.jar 源码包、推送到 Docker 或自定义包仓库、生成完整部署方案文档）。触发词：打包项目、打 jar 包、构建产物、部署包、发到 docker、推送镜像、推送包仓库、生成部署文档。适用于 Maven / Gradle / 双构建项目，尤其是 spring-taybct-tools / cloud / single 及其生成项目；不适用于框架版本发版（用 spring-taybct-release）、JavaDoc 检查（用 java-doc-checker）、许可证合规（用 license-compliance）。
 agent_created: true
 ---
 
@@ -18,9 +18,9 @@ agent_created: true
 6. **凭据不落盘、不回显**：Docker 地址/用户名/密码、自定义包仓库地址/用户名/密码/token 只从用户输入或环境变量获取，用 `--password-stdin` / 环境变量传递；不得写入仓库文件、部署文档、日志或提交历史，不得在回复中回显明文。
 7. **部署文档任何选择都必须产出**：即使用户选 A 手动部署或 D 自定义，也要生成包含环境、中间件、启动脚本、注意事项的完整部署文档并交给用户。
 8. **如实报告**：探测、配置补齐、打包、镜像构建、推送任一环节失败，必须说明失败阶段与原因，不得把未验证的产物描述为已验证。
-9. **两个源码选项分开处理、互不耦合，且询问时机不同**：
-   - **源码打进可执行 jar**（阶段 2 A，对应原始需求第 4 点 A）：把 `.java` 源文件复制进可执行 jar 内部（如 `BOOT-INF/classes/src/main/java/`），与是否交付 `*-sources.jar` 无关；用户选"需要源码"时，即使后续在手动部署交付时选了不需要 `*-sources.jar`，可执行 jar 内也必须含源码。
-   - **是否交付 `*-sources.jar`**（阶段 4 选 A 自己手动部署后再问）：打包阶段不询问、不主动删除已生成的 `*-sources.jar`；用户选手动部署时再单独询问是否一并交付，选"否"才不交付并删除本次打包已生成的 `*-sources.jar`；删除范围仅限构建目录（`target/`、`build/libs/`）与本次交付目录（`--out`），不得触碰项目内其他 jar、git 跟踪文件或用户手工放置的文件。
+9. **两个源码问题严格分阶段、互不耦合，禁止提前询问 `*-sources.jar`**：
+   - **阶段 2 A 只问「是否将源码打进可执行 jar 包」**：把 `src/main/java` 下的 `.java` 源文件复制进可执行 jar 内部（如 `BOOT-INF/classes/src/main/java/`）。**此阶段绝对不要问「是否需要源码包 / `*-sources.jar`」**，也不要把 A 项表述成"是否需要源码包"。用户选"是"时，即使后续手动部署时选了不需要 `*-sources.jar`，可执行 jar 内也必须含源码。
+   - **「是否需要交付 `*-sources.jar` 源码包」只在阶段 4 用户选 A「自己手动部署」之后单独询问**：打包阶段不询问、不主动删除已生成的 `*-sources.jar`；选"否"才不交付并删除本次打包已生成的 `*-sources.jar`；删除范围仅限构建目录（`target/`、`build/libs/`）与本次交付目录（`--out`），不得触碰项目内其他 jar、git 跟踪文件或用户手工放置的文件。
    - 打包后用 `zipfile` 抽检可执行 jar 内的 `.java` 文件数量，如实写入报告并核对阶段 2 A 项结果。
 
 ## 阶段 0：询问项目路径（必做，第一句）
@@ -46,14 +46,14 @@ python scripts/inspect_project.py --repo <项目绝对路径> --out <工作区>/
 
 ## 阶段 2：询问打包选项（必问两项，对应原始需求第 4 点）
 
-一次性询问用户：
+一次性询问用户以下两项，**A 项按原话提问，不得改写为"是否需要源码包 / 是否需要 `*-sources.jar"`**：
 
-- **A. 是否需要包含源码（把 `.java` 源文件打进可执行 jar）？**
+- **A. 是否将源码（`src/main/java` 下的 `.java` 文件）打进可执行 jar 包？**
   - **是**：在可执行 jar 内附带源码（Gradle `bootJar { from(...) { into 'BOOT-INF/classes/src/main/java' } }`；Maven `maven-resources-plugin` 复制到 `${project.build.outputDirectory}/src/main/java`），详见 `references/build-config.md` §6。
   - **否**：可执行 jar 只含编译后的 class 与 resources，不含 `.java` 源文件。
 - **B. `resources` 下默认全部资源文件都会打进 jar，需要排除哪些类型的文件？** 给出常见候选（`*.md`、`*.txt`、`*.properties` 本地配置、`application-local.yml`、`*.sql`、`*.pem`/`*.jks` 测试证书、`.gitkeep`、`*.bak` 等）并允许用户自定义扩展名或相对路径；用户答"不排除"则保持默认全打包。
 
-> 本阶段**不问** `*-sources.jar`；该问题留到阶段 4 用户选择「自己手动部署」之后再问。
+> **严禁在本阶段询问 `*-sources.jar` / 源码包是否需要**。该问题唯一合法的询问时机是：阶段 4 用户选 A「自己手动部署」之后（见阶段 6 A）。
 
 若用户所选的 A/B 当前构建配置未支持，按红线 4 建分支后最小化补齐对应配置，修改后重新探测确认。
 
@@ -80,7 +80,7 @@ python scripts/build_package.py --repo <项目绝对路径> \
 > C. 发送到自定义包仓库
 > D. 其他（用户自己说明）
 
-**选 A 时**，紧接着再单独询问：**是否需要一并交付 `*-sources.jar` 源码包？**（默认推荐"否"，避免交付内容过多；详见阶段 6 A）。**无论选哪项，都进入阶段 5 生成部署文档。** 选择 B/C/D 时按阶段 6 执行对应交付。
+**选 A 时必须紧接着单独询问（这是全流程唯一一次问源码包）**：**是否需要一并交付 `*-sources.jar` 源码包？**（默认推荐"否"，避免交付内容过多；详见阶段 6 A）。**无论选哪项，都进入阶段 5 生成部署文档。** 选择 B/C/D 时按阶段 6 执行对应交付。
 
 ## 阶段 5：生成完整部署方案文档（必做）
 
