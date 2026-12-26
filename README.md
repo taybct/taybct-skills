@@ -13,6 +13,7 @@ taybct 的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能
 | [license-compliance](./skills/license-compliance/SKILL.md) | 开源许可证与版权合规审计、修复（LICENSE / NOTICE / 源码文件头 / 复制代码归属 / THIRD-PARTY / 打包产物许可） | 检查或修复项目的 LICENSE、版权声明、Apache 2.0 规范、NOTICE、THIRD-PARTY 清单、版权链接与开发者邮箱统一（口语里说的“版本问题”也算） | `skills/license-compliance/` |
 | [spring-boot-maven-archetype](./skills/spring-boot-maven-archetype/SKILL.md) | 通过 Maven Archetype 脚手架创建可运行的 Spring Boot 工程 | 新建 Spring Boot 项目 / 生成工程骨架 / `mvn archetype:generate` / 指定 groupId、包名、Java 与 Spring Boot 版本 | `skills/spring-boot-maven-archetype/` |
 | [spring-taybct-init](./skills/spring-taybct-init/SKILL.md) | spring-taybct 项目初始化与本地启动闭环：按需安装 Docker、JDK 21、Python、Git、Maven、Node；选择 cloud（微服务）/ single（单体）、源码来源（Gitee 克隆保留更新源 / Maven archetype 生成）与框架版本（默认最新，可选历史版本如 3.5.5）；接入本地前端文件夹；执行 init → run → verify | 初始化 taybct 项目 / 本地启动 cloud 或 single / 从零安装 Docker 与 Java 环境 / 用 archetype 生成 taybct 项目 / 用指定版本初始化 / 启动前端并跑通 verify | `skills/spring-taybct-init/` |
+| [spring-taybct-packaging-tool](./skills/spring-taybct-packaging-tool/SKILL.md) | Spring Boot / TayBct 项目打包与交付：询问项目路径，双构建默认 Gradle、复用已有打包配置或按分支规约补齐；询问源码包与 resources 排除项；交付可执行 jar 清单；按手动/Docker/自定义包仓库/自定义方式交付，并始终生成完整部署方案文档（环境、中间件、启动脚本、注意事项） | 打包项目 / 打 jar 包 / 构建产物 / 排除 resources 文件 / 打源码包 / 发送到 Docker 或自定义包仓库 / 生成部署文档 | `skills/spring-taybct-packaging-tool/` |
 | [spring-taybct-release](./skills/spring-taybct-release/SKILL.md) | taybct 框架版本发布（tools → cloud / single）：先问发布模式——仅本地测试（版本同步、本地安装、archetype 与示例验证，不推远端/不上 Central/不写日志）或正式发线上（Maven 中央仓库上传与校验、archetype 发布、tag 与多平台 Release、博客发布日志）；分支收口后必过开源协议与 JavaDoc 两道门禁（复用 license-compliance / java-doc-checker），线上发布收尾清理分支规约临时分支并切回 dev / cloud / single | 发版 / 本地发布 / 本地测试 / 升版本号 / 发布到 Maven 中央仓库 / 打 tag 与写 Release 发布日志 / 更新博客发布日志 | `skills/spring-taybct-release/` |
 
 > 每个技能目录下的 `SKILL.md` 是唯一入口：YAML front matter 中的 `name` 与 `description` 决定技能的加载与触发；`references/` 按需读取，`scripts/` 为可执行脚本，`assets/` 为模板资源。
@@ -67,6 +68,16 @@ taybct-skills/
     │       ├── environment.md      # Windows/macOS/Linux 环境安装与验证
     │       ├── workflow.md         # 创建、init 顺序、run、前端、verify、升级
     │       └── troubleshooting.md  # 常见问题与排查
+    ├── spring-taybct-packaging-tool/
+    │   ├── SKILL.md                # 技能入口（红线、阶段 0–6 流程）
+    │   ├── scripts/
+    │   │   ├── inspect_project.py      # 只读探测构建工具/配置/资源/文档/Git 基线
+    │   │   ├── build_package.py        # Gradle 优先打包、配置检查与产物收集
+    │   │   └── generate_deploy_doc.py  # 生成完整部署方案 Markdown
+    │   └── references/
+    │       ├── build-config.md         # Maven/Gradle 打包配置补齐模板
+    │       ├── deploy-guide.md         # 环境/中间件/启动脚本/参数/注意事项
+    │       └── docker-and-registry.md  # Docker 与自定义包仓库交付细则
     └── spring-taybct-release/
         ├── SKILL.md                # 技能入口（红线、阶段总览）
         ├── scripts/

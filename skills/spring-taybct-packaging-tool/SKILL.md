@@ -1,0 +1,129 @@
+---
+name: spring-taybct-packaging-tool
+description: This skill should be used when the user wants to package a Spring Boot / Spring TayBct project into runnable JAR(s) and optionally deliver them to a deployment target（打包 Spring Boot 项目、产出 jar 包、补齐打包配置、包含源码包、排除 resources 资源、推送到 Docker 或自定义包仓库、生成完整部署方案文档）。触发词：打包项目、打 jar 包、构建产物、部署包、发到 docker、推送镜像、推送包仓库、生成部署文档。适用于 Maven / Gradle / 双构建项目，尤其是 spring-taybct-tools / cloud / single 及其生成项目；不适用于框架版本发版（用 spring-taybct-release）、JavaDoc 检查（用 java-doc-checker）、许可证合规（用 license-compliance）。
+agent_created: true
+---
+
+# Spring Boot / TayBct 项目打包与交付
+
+把指定 Spring Boot 项目打包为可执行 jar（单体 1 个、微服务多个），按用户选择交付产物，并**无论选择哪种交付方式都产出完整部署方案文档**。
+
+## 红线（必须遵守，优先级高于流程效率）
+
+1. **阶段 0 第一个问题固定是项目路径**：未得到用户明确的项目绝对路径前，不探测、不构建、不改任何文件。
+2. **双构建默认 Gradle**：同时存在 `pom.xml` 与 `build.gradle` / `build.gradle.kts` 时，默认使用 Gradle 打包；只有用户明确指定 Maven 才改用 Maven。
+3. **已有打包配置不覆盖**：现有 `spring-boot-maven-plugin` / `org.springframework.boot` 插件与 `bootJar` 配置可正常工作时，原样使用；只有缺失或无法满足用户要求（源码包、资源排除）时才最小化补齐。
+4. **改任何项目文件前必须先新建本地分支**（用户强制协作规约）：含补齐构建配置、排除 resources、新增 Dockerfile / 启动脚本 / 配置等。基线映射：`spring-taybct-tools` → `dev`；`spring-taybct-cloud` → `cloud`；`spring-taybct-single` → `single`；其余仓库按各自默认主干（`main` 优先，其次 `master`）。不得直接在基线分支改；工作区已有未提交改动时先告知并只处理本次相关文件，禁止 `git add -A`、未跟踪文件一律不动。
+5. **合并远端基线最新代码后再提交/推送**：补丁在本地分支验证通过后，先 `git fetch` + `git merge` 远端对应基线分支，确认无冲突再合并回基线分支；推送前再次向用户确认目标远端与分支。
+6. **凭据不落盘、不回显**：Docker 地址/用户名/密码、自定义包仓库地址/用户名/密码/token 只从用户输入或环境变量获取，用 `--password-stdin` / 环境变量传递；不得写入仓库文件、部署文档、日志或提交历史，不得在回复中回显明文。
+7. **部署文档任何选择都必须产出**：即使用户选 A 手动部署或 D 自定义，也要生成包含环境、中间件、启动脚本、注意事项的完整部署文档并交给用户。
+8. **如实报告**：探测、配置补齐、打包、镜像构建、推送任一环节失败，必须说明失败阶段与原因，不得把未验证的产物描述为已验证。
+
+## 阶段 0：询问项目路径（必做，第一句）
+
+向用户询问要打包的项目绝对路径，并说明如为 Spring TayBct 仓库会按其对应基线分支建分支操作。拿到路径后先只读探测：
+
+```bash
+python scripts/inspect_project.py --repo <项目绝对路径> --out <工作区>/inspect.json
+```
+
+脚本输出：构建工具（Gradle/Maven/双构建）、多模块与可启动模块、现有打包插件、resources 目录与文件类型统计、现有说明文档与 Dockerfile、Git 当前分支/基线推断/工作区状态、JDK 版本线索。
+
+## 阶段 1：构建工具与打包配置确认
+
+按探测结果处理（细则见 `references/build-config.md`）：
+
+| 情况 | 处理 |
+|---|---|
+| 同时有 Maven + Gradle | **默认 Gradle**，向用户说明；用户指定 Maven 时改用 Maven |
+| 已有可用打包配置 | 原样使用，只执行打包，不修改配置 |
+| 缺少打包配置 | 先按红线 4 新建本地分支，再补齐最小配置（Gradle `org.springframework.boot` + `java`；Maven `spring-boot-maven-plugin`） |
+| 多模块项目 | 识别可执行模块（含 `SpringBootApplication` / 已配置 bootJar 的模块），只把可执行 jar 作为交付产物；`plain.jar`、`-sources.jar`、`-javadoc.jar` 单独列出 |
+
+## 阶段 2：询问打包选项（必问两项）
+
+一次性询问用户：
+
+- **A. 是否需要包含源码？**（是 → 生成 `-sources.jar`；Gradle 加 `java { withSourcesJar() }` / `tasks.register('sourcesJar')`，Maven 加 `maven-source-plugin`；否 → 仅可执行 jar）
+- **B. `resources` 下默认全部资源文件都会打进 jar，需要排除哪些类型的文件？** 给出常见候选（`*.md`、`*.txt`、`*.properties` 本地配置、`application-local.yml`、`*.sql`、`*.pem`/`*.jks` 测试证书、`.gitkeep`、`*.bak` 等）并允许用户自定义扩展名或相对路径；用户答"不排除"则保持默认全打包。
+
+若用户要求包含源码或排除资源，且当前构建配置未支持，按红线 4 建分支后修改构建配置（Gradle `processResources { exclude ... }` / Maven `<resources><excludes>`），修改后重新探测确认。
+
+## 阶段 3：执行打包并交付产物
+
+```bash
+python scripts/build_package.py --repo <项目绝对路径> \
+    --tool gradle|maven --sources yes|no --exclude "md,txt,sql" \
+    --out <工作区>/dist --json-out <工作区>/artifacts.json
+```
+
+- 默认 Gradle：`gradlew clean bootJar`（Windows 自动选 `gradlew.bat`，无 wrapper 时用已安装的 `gradle`）；Maven：`mvn -B clean package -DskipTests`。
+- 脚本先检查配置是否覆盖用户所选的源码包与资源排除；若 `issues` 含 `need_config`，**不得直接构建**，先按红线 4 建分支补齐配置再重跑。
+- 脚本把所有可执行 jar 复制到 `--out` 目录（不改动原构建目录），区分主产物与源码包，输出相对路径、绝对路径、大小、模块名。
+- 用 `present_files` 把全部主产物 jar（及用户要求的源码包）交给用户；微服务项目列出每个 jar 对应模块，单体项目列出唯一 jar。
+- 打包失败时定位根因一次性修复并重跑，不反复小修小补。
+
+## 阶段 4：询问交付方式（必问，四选一）
+
+> A. 自己手动部署
+> B. 直接发送到 Docker
+> C. 发送到自定义包仓库
+> D. 其他（用户自己说明）
+
+**无论选哪项，都进入阶段 5 生成部署文档。** 选择 B/C/D 时按阶段 6 执行对应交付。
+
+## 阶段 5：生成完整部署方案文档（必做）
+
+```bash
+python scripts/generate_deploy_doc.py --repo <项目绝对路径> \
+    --inspect <工作区>/inspect.json --artifacts <工作区>/artifacts.json \
+    --mode manual|docker|registry|custom --out <工作区>/DEPLOYMENT.md
+```
+
+文档要求（模板与完整内容见 `references/deploy-guide.md`）：
+
+1. **先读项目内已有说明文档**（README / `docs/` / `deploy*.md` / `docker-compose*` / `run*.sh|bat` / `_ini` 配置），提炼项目特有的环境、端口、中间件、启动方式与注意事项，融入文档；不得照抄无关内容。
+2. **对照官方参考文档**：`https://mangocrisp.github.io/code/taybct/3.5.x/get-started/deploy.html`（并可参考同站 `get-started/environments.html`、`reference/dockerJarCR.html`）。
+3. 必含章节：架构与模块清单、运行环境（JDK/Spring Boot 版本映射、Maven/Gradle）、中间件清单（数据库、Redis、Nacos(cloud 必须)、RabbitMQ/MinIO/RustFS 等按项目实际裁剪）、目录与配置规划（`config/` 外置配置、`logs/`）、启动脚本（Linux `run.sh` + Windows `run.bat` + 多服务批量启动）、VM/Jar 参数与配置优先级、日志查看与清理、Docker 部署方案、常见问题与注意事项、回滚方式。
+4. 所有密码/令牌一律用 `<填写实际密码>` 占位符，不写真实凭据。
+5. 用 `present_files` 将 `DEPLOYMENT.md` 交给用户。
+
+## 阶段 6：按用户选择执行交付
+
+### B. 直接发送到 Docker
+
+细则见 `references/docker-and-registry.md` §Docker。
+
+1. 询问并收集：**Docker 地址**（远程 Docker daemon `tcp://host:2375` / `ssh://user@host` 或容器镜像仓库地址）、**用户名**、**密码**、镜像命名空间/标签、目标运行端口与运行环境参数（如 `spring.profiles.active`、Nacos 地址）。明确区分「推送镜像到仓库」与「直接在目标 Docker 主机运行容器」；两者都支持时先向用户确认。
+2. 凭据通过 `docker login --username <user> --password-stdin` 或 `DOCKER_HOST` + SSH 密钥/环境变量传递；绝不写入 Dockerfile、脚本或文档。
+3. 按红线 4 在项目新分支上生成/复用 `Dockerfile`（`ARG JAR_FILE`、`ENV TZ=Asia/Shanghai`、`JVM_OPTS`/`JAR_OPTS`、`run.sh`、`ENTRYPOINT`）与 `run.sh`；单模块一个镜像，多模块逐 jar 构建镜像。
+4. `docker build -f ./Dockerfile -t <镜像名>:<标签> --build-arg JAR_FILE=<相对路径> .`；本地先 `docker run` 冒烟（端口/健康检查）后 `docker push` 或 `docker run -d` 到目标主机；验证 `docker ps` / `/actuator/health`。
+
+### C. 发送到自定义包仓库
+
+细则见 `references/docker-and-registry.md` §自定义包仓库。
+
+1. 询问并收集：**仓库地址**、**用户名**、**密码/token**、**仓库类型**（Maven/Nexus、Gradle 仓库、HTTP/Nginx 文件仓、其他）、group/version 与是否允许快照版本。
+2. 凭据只通过环境变量或临时 `settings.xml`（放工作区外临时目录，用完即删）传递，不写入项目文件与文档。
+3. Maven：`mvn -B deploy -DskipTests -DaltDeploymentRepository=...`；Gradle：`gradlew publish` 或 `curl --user` 上传 jar；逐个产物校验 HTTP 200 / 仓库页面可见。
+
+### D. 其他（用户自定义）
+
+按用户描述执行；涉及凭据、项目文件修改、远程推送时仍遵守红线 4–6；不在能力范围内或存在风险时先说明并征询。
+
+### A. 自己手动部署
+
+不执行任何远程操作，只交付 jar 与阶段 5 的部署文档；文档中明确手动上传、配置外置、启动/停止/日志清理命令。
+
+## 汇报格式
+
+交付时给出：项目路径与构建工具、分支与配置改动、打包选项（源码/资源排除）、产物清单与绝对路径、部署文档路径、交付方式执行结果（镜像/仓库地址与验证状态）、未处理项与原因。
+
+## 资源索引
+
+- `references/build-config.md` — Maven/Gradle 打包配置识别与补齐模板、源码包与 resources 排除写法、多模块判定。
+- `references/deploy-guide.md` — 完整部署方案模板：环境/中间件/启动脚本/参数/注意事项（依据官方部署与环境文档）。
+- `references/docker-and-registry.md` — Dockerfile/run.sh、Docker 与自定义包仓库的凭据处理、构建/推送/运行命令与验证。
+- `scripts/inspect_project.py` — 只读探测项目结构、构建配置、资源、文档与 Git 基线。
+- `scripts/build_package.py` — 执行 Gradle/Maven 打包、复制产物并生成清单。
+- `scripts/generate_deploy_doc.py` — 生成完整部署方案 Markdown 文档。
