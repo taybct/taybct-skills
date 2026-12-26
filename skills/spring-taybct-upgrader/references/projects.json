@@ -1,0 +1,47 @@
+{
+  "schema": "taybct-upgrader-projects/1",
+  "description": "spring-taybct-upgrader 支持的项目注册表。与 spring-taybct-init 对齐，并补充主仓与保护路径信息。",
+  "projects": [
+    {
+      "id": "cloud",
+      "name": "cloud（微服务）",
+      "git": {
+        "url": "https://gitee.com/taybct/spring-taybct-cloud.git",
+        "branch": "main",
+        "mainRepoUrl": "https://gitee.com/taybct/spring-taybct.git",
+        "mainBranch": "cloud",
+        "rawBase": "https://gitee.com/taybct/spring-taybct-cloud/raw"
+      },
+      "archetype": {
+        "groupId": "io.github.taybct",
+        "artifactId": "spring-taybct-cloud-archetype",
+        "metadataUrl": "https://repo1.maven.org/maven2/io/github/taybct/spring-taybct-cloud-archetype/maven-metadata.xml",
+        "fallbackVersion": "3.5.7"
+      },
+      "defaultModules": ["gateway", "auth", "module-system", "admin-websocket"]
+    },
+    {
+      "id": "single",
+      "name": "single（单体）",
+      "git": {
+        "url": "https://gitee.com/taybct/spring-taybct-single.git",
+        "branch": "main",
+        "mainRepoUrl": "https://gitee.com/taybct/spring-taybct.git",
+        "mainBranch": "single",
+        "rawBase": "https://gitee.com/taybct/spring-taybct-single/raw"
+      },
+      "archetype": {
+        "groupId": "io.github.taybct",
+        "artifactId": "spring-taybct-single-archetype",
+        "metadataUrl": "https://repo1.maven.org/maven2/io/github/taybct/spring-taybct-single-archetype/maven-metadata.xml",
+        "fallbackVersion": "3.5.7"
+      },
+      "defaultModules": ["run"]
+    }
+  ],
+  "protected": {
+    "keyFileNames": ["jwt.jks", "rsa.jks", "sm2.jks", "sm3.key", "sm4.key"],
+    "dbExtensions": [".db", ".sqlite", ".sqlite3"],
+    "baseBranches": ["main", "master", "cloud", "single", "dev", "develop"]
+  }
+}

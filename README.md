@@ -15,6 +15,7 @@ taybct 的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能
 | [spring-taybct-init](./skills/spring-taybct-init/SKILL.md) | spring-taybct 项目初始化与本地启动闭环：按需安装 Docker、JDK 21、Python、Git、Maven、Node；选择 cloud（微服务）/ single（单体）、源码来源（Gitee 克隆保留更新源 / Maven archetype 生成）与框架版本（默认最新，可选历史版本如 3.5.5）；接入本地前端文件夹；执行 init → run → verify | 初始化 taybct 项目 / 本地启动 cloud 或 single / 从零安装 Docker 与 Java 环境 / 用 archetype 生成 taybct 项目 / 用指定版本初始化 / 启动前端并跑通 verify | `skills/spring-taybct-init/` |
 | [spring-taybct-packaging-tool](./skills/spring-taybct-packaging-tool/SKILL.md) | Spring Boot / TayBct 项目打包与交付：询问项目路径，双构建默认 Gradle、复用已有打包配置或按分支规约补齐；询问源码包与 resources 排除项；交付可执行 jar 清单；按手动/Docker/自定义包仓库/自定义方式交付，并始终生成完整部署方案文档（环境、中间件、启动脚本、注意事项） | 打包项目 / 打 jar 包 / 构建产物 / 排除 resources 文件 / 打源码包 / 发送到 Docker 或自定义包仓库 / 生成部署文档 | `skills/spring-taybct-packaging-tool/` |
 | [spring-taybct-release](./skills/spring-taybct-release/SKILL.md) | taybct 框架版本发布（tools → cloud / single）：先问发布模式——仅本地测试（版本同步、本地安装、archetype 与示例验证，不推远端/不上 Central/不写日志）或正式发线上（Maven 中央仓库上传与校验、archetype 发布、tag 与多平台 Release、博客发布日志）；分支收口后必过开源协议与 JavaDoc 两道门禁（复用 license-compliance / java-doc-checker），线上发布收尾清理分支规约临时分支并切回 dev / cloud / single | 发版 / 本地发布 / 本地测试 / 升版本号 / 发布到 Maven 中央仓库 / 打 tag 与写 Release 发布日志 / 更新博客发布日志 | `skills/spring-taybct-release/` |
+| [spring-taybct-upgrader](./skills/spring-taybct-upgrader/SKILL.md) | 升级已有的 spring-taybct cloud / single 项目到新版框架：覆盖 git 克隆与 Maven archetype 两种来源，提供「git 上游 tag 合并」「双版本 archetype 同坐标三方合并」「生成新版干净项目迁移」三条路线；补齐 `taybct.py upgrade` 管不到的模板工程文件演进与跨线半自动升级；SQL 与 Nacos 变更先出差异清单、确认后执行；全程新建分支隔离并完成 init/run/verify 验证闭环 | 升级 taybct 项目 / cloud/single 升到新版本 / taybct 框架版本更新 / archetype 生成的项目升级框架 / 合并 spring-taybct 新版模板 | `skills/spring-taybct-upgrader/` |
 
 > 每个技能目录下的 `SKILL.md` 是唯一入口：YAML front matter 中的 `name` 与 `description` 决定技能的加载与触发；`references/` 按需读取，`scripts/` 为可执行脚本，`assets/` 为模板资源。
 
@@ -78,21 +79,35 @@ taybct-skills/
     │       ├── build-config.md         # Maven/Gradle 打包配置补齐模板
     │       ├── deploy-guide.md         # 环境/中间件/启动脚本/参数/注意事项
     │       └── docker-and-registry.md  # Docker 与自定义包仓库交付细则
-    └── spring-taybct-release/
-        ├── SKILL.md                # 技能入口（红线、阶段总览）
+    ├── spring-taybct-release/
+    │   ├── SKILL.md                # 技能入口（红线、阶段总览）
+    │   ├── scripts/
+    │   │   ├── archetype_postprocess.py   # 加工 archetype 生成产物
+    │   │   ├── pg_to_sqlite.py            # PostgreSQL → SQLite 转换
+    │   │   ├── nacos_export_config.py     # 导出 Nacos 配置到 nacos-config.zip
+    │   │   └── create_release.py          # 三平台 Release 创建/更新（GitCode 自动 latest）
+    │   └── references/
+    │       ├── release-steps.md            # 阶段 0–9（含 1.5）详解
+    │       ├── compliance-gates.md         # 阶段 1.5 开源协议与 JavaDoc 门禁细则
+    │       ├── project-matrix.md           # 仓库/远端/分支/模块/端口矩阵
+    │       ├── local-testing.md            # 环境探测、启动与关闭
+    │       ├── archetype-and-central.md    # archetype 与 Maven 中央仓库
+    │       ├── releases-and-blog.md        # 发布日志、tag、Release API、博客
+    │       └── troubleshooting.md          # 已知坑与排查
+    └── spring-taybct-upgrader/
+        ├── SKILL.md                # 技能入口（8 条红线、git / archetype 三条升级路线、验证闭环）
         ├── scripts/
-        │   ├── archetype_postprocess.py   # 加工 archetype 生成产物
-        │   ├── pg_to_sqlite.py            # PostgreSQL → SQLite 转换
-        │   ├── nacos_export_config.py     # 导出 Nacos 配置到 nacos-config.zip
-        │   └── create_release.py          # 三平台 Release 创建/更新（GitCode 自动 latest）
+        │   ├── upg_common.py           # 公共工具（pom 解析、文件遍历排除规则、输出规范）
+        │   ├── inspect_project.py      # 只读探测来源模式、当前版本、坐标/包名、git 状态
+        │   ├── release_meta.py         # 查询远端 tag / Maven Central 版本，拉取并合并官方 changelog
+        │   ├── prepare_branch.py       # 建升级分支、可选 init-git、同步远端基线、配置 upstream 合并 tag
+        │   ├── generate_pair.py        # 按项目同坐标生成旧/新 archetype 参照工程
+        │   ├── three_way_apply.py      # 三方合并模板差异（保护密钥/.db、写前备份、拒绝主干直写）
+        │   ├── migration_diff.py       # 汇总迁移项、SQL 与 nacos-config.zip 差异清单
+        │   └── apply_confirmed.py      # 用户确认后执行 Nacos 配置发布（带备份）与 SQL 迁移
         └── references/
-            ├── release-steps.md            # 阶段 0–9（含 1.5）详解
-            ├── compliance-gates.md         # 阶段 1.5 开源协议与 JavaDoc 门禁细则
-            ├── project-matrix.md           # 仓库/远端/分支/模块/端口矩阵
-            ├── local-testing.md            # 环境探测、启动与关闭
-            ├── archetype-and-central.md    # archetype 与 Maven 中央仓库
-            ├── releases-and-blog.md        # 发布日志、tag、Release API、博客
-            └── troubleshooting.md          # 已知坑与排查
+            ├── projects.json           # cloud/single 仓库、archetype 坐标与受保护文件注册表
+            └── migration-playbook.md   # 跨线手工校准、tag 快照导出、冲突处理与回滚手册
 ```
 
 ## 安装与使用
