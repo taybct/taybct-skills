@@ -13,8 +13,16 @@
   Controller/domain/Mapper XML，避免把 business 里已有代码和 MyBatis statement 重复带进新模块。
 - cloud 新模块端口必须同时满足：不与其他模块 yml 中的 server/dubbo/qos 端口冲突，且当前宿主机可绑定；
   保持模板三端口关系（dev/prod: s, s+20000, s+30000；test: s+10000, s+40000, s+50000）。
-- single 子模块不建 @SpringBootApplication，组件由 mica-auto 生成的 AutoConfiguration.imports 装配（gen_backend.py 也会补写
-  该清单兜底）；Mapper 包必须命中 RunApplication 的 @MapperScan，不覆盖则自动补入通配项并备份原启动类。
+- single 新建业务子模块固定放在 modules 容器目录下与 module-system 同级（目录命名跟随兄弟 module-system），不建 @SpringBootApplication，
+  组件由 mica-auto 生成的 AutoConfiguration.imports 装配（gen_backend.py 也会补写该清单兜底）；Mapper 包必须命中 RunApplication 的
+  @MapperScan，不覆盖则自动补入通配项并备份原启动类。
+- 前缀与网关配置检查（ensure_module 对新建/复用模块统一执行，gen_backend.py 生成时亦执行）：
+  - cloud 每生成模块检查网关模块路由配置与 knife4j OpenAPI 聚合配置（spring.cloud.gateway.*.routes 与 discover.service-config）：
+    已有路由沿用其真实 Path 外部前缀，缺失则补齐 StripPrefix=1 路由与 service-config 项（自动算 order、移出 excluded-services），
+    并只读检查 Nacos nacos-config.zip 的 gateway.yml 是否覆盖 routes/knife4j（覆盖缺失时给警告与补丁片段）；网关配置改动后重启需带 --restart-gateway。
+  - single 每生成模块检查 run/src/main/resources/application-taybct.yml 中 taybct.serve.*.context-path 请求前缀配置：已有条目保留原值，
+    缺失补建（默认 /module-<key>/，与 cloud 外部前缀一致）；gen_backend.py 会把该外部前缀写入新 Controller 类级 @RequestMapping，
+    使 single 前端 modulePath、Controller 映射与 sys_permission.url_perm 三者一致。run 默认模块保持 /v1 无前缀并做只读检查。
 """
 from __future__ import annotations
 
@@ -147,9 +155,110 @@ def backup_file(src: Path, work_dir: Path, tag: str = "") -> str:
     bdir = work_dir / "backup" / datetime.now().strftime("%Y%m%d%H%M%S")
     bdir.mkdir(parents=True, exist_ok=True)
     dest = bdir / (f"{tag}-" if tag else "") / src.name
+    # 同一秒多次备份同一文件时自动加序号，避免互相覆盖丢失原始备份
+    if dest.exists() and dest.read_bytes() != src.read_bytes():
+        idx = 2
+        while True:
+            cand = bdir / f"{tag}-{idx}-" / src.name if tag else bdir / f"bak-{idx}" / src.name
+            if not cand.exists():
+                dest = cand
+                break
+            idx += 1
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src, dest)
     return str(dest)
+
+
+def mapping_block_bounds(lines: list[str], key_idx: int, key_indent_len: int) -> tuple[int, str, int]:
+    """返回 (block_end_exclusive, child_indent, last_content_idx)。
+
+    - block_end_exclusive：遇到下一个非空、非注释且缩进 <= key_indent_len 的行（或文件末尾）时截止。
+    - last_content_idx：块内最后一个非空、非注释内容行行号（没有子内容时为 key_idx 自身），
+      在其后一行插入新子块可以避免切断归属下一段的注释。
+    """
+    end = len(lines)
+    last_content = key_idx
+    child_indent = ""
+    for j in range(key_idx + 1, len(lines)):
+        ln = lines[j]
+        stripped = ln.strip()
+        cur_ind = len(ln) - len(ln.lstrip(" "))
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            if cur_ind <= key_indent_len:
+                # 顶层/同级注释视为块外注释，停止扩展
+                end = j
+                break
+            continue
+        if cur_ind <= key_indent_len:
+            end = j
+            break
+        if not child_indent:
+            child_indent = ln[:cur_ind]
+        last_content = j
+    if not child_indent:
+        child_indent = " " * key_indent_len + "  "
+    return end, child_indent, last_content
+
+
+def insert_block_under_key(text: str, parent_path: tuple[str, ...], block_body: str, ensure_parents: bool = True) -> str:
+    """在指定映射键块末尾插入多行块（block_body 以顶格/相对缩进书写，自动对齐子键缩进）。
+
+    ensure_parents=True 时若父级链中某些中间映射键不存在，会逐级补齐（绝不产生重复顶层键）。
+    """
+    if ensure_parents:
+        text = ensure_yaml_mapping_chain(text, parent_path)
+    lines = text.splitlines()
+    found = yaml_mapping_lines(lines)
+    entry = found.get(tuple(parent_path))
+    if entry is None:
+        # 兜底：直接在文件末尾追加父链与块
+        parent_lines: list[str] = []
+        for i, k in enumerate(parent_path):
+            indent = "  " * i
+            if i == len(parent_path) - 1:
+                parent_lines.append(f"{indent}{k}:")
+            else:
+                parent_lines.append(f"{indent}{k}:")
+        out = "\n".join(lines).rstrip("\n") + "\n\n" + "\n".join(parent_lines) + "\n"
+        return insert_block_under_key(out, parent_path, block_body, ensure_parents=False)
+    p_idx, p_indent, _ = entry
+    _end, child_indent, last_content = mapping_block_bounds(lines, p_idx, len(p_indent))
+    body_lines = []
+    for raw in block_body.splitlines():
+        body_lines.append((child_indent + raw) if raw.strip() else "")
+    new_lines = lines[: last_content + 1] + body_lines + lines[last_content + 1:]
+    trailing_nl = "\n" if text.endswith("\n") else "\n"
+    return "\n".join(new_lines) + trailing_nl
+
+
+def ensure_yaml_mapping_chain(text: str, path: tuple[str, ...]) -> str:
+    """确保 path 上每一级都是映射键存在（不处理值），逐级补齐缺失的中间键。"""
+    lines = text.splitlines()
+    for depth in range(1, len(path) + 1):
+        prefix = tuple(path[:depth])
+        lines = text.splitlines()
+        if yaml_mapping_lines(lines).get(prefix):
+            continue
+        if depth == 1:
+            out = text.rstrip("\n") + f"\n\n{prefix[-1]}:\n"
+            text = out
+            continue
+        parent = tuple(path[: depth - 1])
+        p_entry = yaml_mapping_lines(lines).get(parent)
+        if not p_entry:
+            text = ensure_yaml_mapping_chain(text, parent)
+            lines = text.splitlines()
+            p_entry = yaml_mapping_lines(lines).get(parent)
+        if not p_entry:
+            continue
+        p_idx, p_indent, _ = p_entry
+        _end, child_indent, last_content = mapping_block_bounds(lines, p_idx, len(p_indent))
+        new_line = f"{child_indent}{prefix[-1]}:"
+        text = "\n".join(lines[: last_content + 1] + [new_line] + lines[last_content + 1:]) + "\n"
+    return text
+
 
 
 # ---------------------------------------------------------------------------
@@ -466,10 +575,22 @@ def find_cloud_modules_container(project_root: Path) -> Path:
 
 
 def find_single_modules_container(project_root: Path) -> Path:
+    """定位 single 业务模块聚合目录（module-system 所在的 modules / *-modules 目录）。
+
+    铁律：single 新建业务子模块必须与 module-system 同级。优先返回直接包含 module-system 子目录
+    （字面 module-system 或 <前缀>-module-system）的容器目录。
+    """
+    containers = find_modules_containers(project_root)
+    exact_children = [d for d in containers if (d / "module-system").is_dir()]
+    if exact_children:
+        return exact_children[0]
+    prefixed_children = [d for d in containers if any(p.is_dir() for p in d.glob("*-module-system"))]
+    if prefixed_children:
+        # 多个候选时优先目录名就叫 modules 的
+        prefixed_children.sort(key=lambda d: (0 if d.name == "modules" else 1, str(d)))
+        return prefixed_children[0]
     cands = []
-    for d in find_modules_containers(project_root):
-        if list(d.glob("*-module-system")) or (d.name == "modules" and list(d.glob("module-system"))):
-            return d
+    for d in containers:
         if list(d.glob("*-module-lf")) or list(d.glob("*-module-scheduling")):
             cands.append(d)
     if cands:
@@ -485,6 +606,545 @@ def find_single_modules_container(project_root: Path) -> Path:
     else:
         d = project_root / "modules"
     return d
+
+
+# ---------------------------------------------------------------------------
+# 请求前缀配置检查：single application-taybct.yml (taybct.serve) / cloud 网关路由与 knife4j OpenAPI
+# ---------------------------------------------------------------------------
+
+def normalize_external_prefix(prefix: str) -> str:
+    p = (prefix or "").strip().rstrip("/")
+    if p in ("", "/"):
+        return ""
+    if not p.startswith("/"):
+        p = "/" + p
+    return re.sub(r"/+", "/", p)
+
+
+def normalize_context_path(prefix: str) -> str:
+    """context-path 规范为带首尾斜杠形式（如 '/module-erp/'），根路径为 '/'。"""
+    ep = normalize_external_prefix(prefix)
+    return f"{ep}/" if ep else "/"
+
+
+def default_single_context_path(short_slug: str) -> str:
+    """single 非 run 业务模块默认 context-path。
+
+    默认 '/module-<slug>/'，与 cloud 网关默认外部前缀 /module-<slug> 一致，
+    遵循框架 ServeConstants 注释里“同一个前端兼容单体与网关”的设计初衷。
+    """
+    if short_slug in ("run", "default"):
+        return "/"
+    return f"/module-{normalize_short_slug(short_slug)}/"
+
+
+def find_single_application_taybct(project_root: Path) -> Path | None:
+    run_res = project_root / "run" / "src" / "main" / "resources"
+    exact = run_res / "application-taybct.yml"
+    if exact.is_file():
+        return exact
+    for f in sorted(run_res.glob("application-taybct*.yml")) if run_res.is_dir() else []:
+        if f.is_file() and not re.search(r"application-taybct-(dev|prod|test)\.yml$", f.name):
+            return f
+    hits = [p for p in project_root.glob("*/src/main/resources/application-taybct.yml") if p.is_file()]
+    return sorted(hits)[0] if hits else None
+
+
+def read_taybct_serve_entries(yml_text: str) -> dict[str, dict[str, str]]:
+    """读取 application-taybct.yml 中 taybct.serve.<key>.{context-path,service-id} 映射。"""
+    lines = yml_text.splitlines()
+    found = yaml_mapping_lines(lines)
+    serve_entry = found.get(("taybct", "serve"))
+    if not serve_entry:
+        return {}
+    s_idx, s_indent, _ = serve_entry
+    _end, _ci, _lc = mapping_block_bounds(lines, s_idx, len(s_indent))
+    s_ind_len = len(s_indent)
+    child_indent = ""
+    result: dict[str, dict[str, str]] = {}
+    for j in range(s_idx + 1, _end):
+        ln = lines[j]
+        stripped = ln.strip()
+        if not stripped or stripped.startswith("-"):
+            continue
+        cur_ind = len(ln) - len(ln.lstrip(" "))
+        m = re.match(r"^([A-Za-z0-9_.-]+)\s*:\s*(.*)$", stripped)
+        if not m:
+            continue
+        if not child_indent and cur_ind > s_ind_len:
+            child_indent = ln[:cur_ind]
+        if child_indent and ln.startswith(child_indent) and cur_ind == len(child_indent):
+            key = m.group(1)
+            sub_start = j
+            # 找该 serve 子项范围
+            sub_end = _end
+            for k2 in range(j + 1, _end):
+                l2 = lines[k2]
+                if l2.strip() and not l2.strip().startswith("#") and (len(l2) - len(l2.lstrip(" "))) <= len(child_indent):
+                    sub_end = k2
+                    break
+            sub_txt = "\n".join(lines[sub_start:sub_end])
+            result[key] = {
+                "context-path": str(yaml_get(sub_txt, (key, "context-path"), "") or ""),
+                "service-id": str(yaml_get(sub_txt, (key, "service-id"), "") or ""),
+            }
+    return result
+
+
+def match_serve_entry_for_module(serve_map: dict[str, dict[str, str]], short_slug: str,
+                                 module_dir_name: str, artifact_id: str = "") -> tuple[str, dict[str, str]] | None:
+    for sk, info in serve_map.items():
+        if info.get("service-id") and info["service-id"] in (module_dir_name, artifact_id, f"module-{short_slug}"):
+            return sk, info
+    want_key = f"taybct-{short_slug}" if not short_slug.startswith("taybct-") else short_slug
+    if want_key in serve_map:
+        return want_key, serve_map[want_key]
+    return None
+
+
+def ensure_single_module_prefix(project_root: Path, short_slug: str, module_dir_name: str,
+                                artifact_id: str = "", default_context_path: str = "",
+                                work_dir: Path | None = None, create: bool = True,
+                                dry_run: bool = False) -> dict:
+    """检查并确保 single application-taybct.yml 中该模块的 taybct.serve 请求前缀配置存在。
+
+    幂等：已有匹配条目（按 service-id 或 serveKey）时保留原 context-path 不覆盖，只读返回；
+    缺失时补写 context-path（保留 YAML 注释与缩进，写前自动备份到 work_dir/backup/）。
+    """
+    project_root = Path(project_root).resolve()
+    yml_path = find_single_application_taybct(project_root)
+    warnings: list[str] = []
+    if yml_path is None:
+        ext = normalize_external_prefix(default_context_path or default_single_context_path(short_slug))
+        warnings.append("未找到 run/src/main/resources/application-taybct.yml，无法检查 taybct.serve 请求前缀配置，请人工确认模块请求前缀。")
+        return {
+            "checked": False, "changed": False, "ymlFile": "", "serveKey": "",
+            "contextPath": (ext + "/" if ext else "/") if ext else "/", "externalPrefix": ext,
+            "servePrefixes": {}, "warnings": warnings,
+        }
+    txt = read_text(yml_path)
+    serve_map = read_taybct_serve_entries(txt)
+    matched = match_serve_entry_for_module(serve_map, short_slug, module_dir_name, artifact_id)
+    default_ctx = default_context_path or default_single_context_path(short_slug)
+    default_ctx = normalize_context_path(default_ctx)
+    changed = False
+    new_txt = txt
+
+    if matched:
+        serve_key, info = matched
+        ctx_val = info.get("context-path") or ""
+        if not ctx_val.strip():
+            ctx_val = default_ctx
+            if not dry_run:
+                new_txt = yaml_set(txt, ("taybct", "serve", serve_key, "context-path"), f'"{ctx_val}"')
+                # yaml_set 不支持跨缺失父级写嵌套键时（已存在 serve_key 则可用），若未生效走块插入兜底
+                if yaml_get(new_txt, ("taybct", "serve", serve_key, "context-path")) != ctx_val:
+                    new_txt = insert_block_under_key(txt, ("taybct", "serve", serve_key), f'context-path: "{ctx_val}"\n')
+                changed = True
+    else:
+        serve_key = f"taybct-{short_slug}" if not short_slug.startswith("taybct-") else short_slug
+        ctx_val = default_ctx
+        if create and not dry_run:
+            block = f'{serve_key}:\n  context-path: "{ctx_val}"\n'
+            new_txt = insert_block_under_key(txt, ("taybct", "serve"), block)
+            changed = True
+
+    if changed:
+        backup_file(yml_path, work_dir or (CACHE_ROOT / "work" / "module-ensure"), "application-taybct")
+        yml_path.write_text(new_txt, encoding="utf-8")
+        serve_map = read_taybct_serve_entries(new_txt)
+
+    ext_prefix = normalize_external_prefix(ctx_val)
+    return {
+        "checked": True, "changed": changed, "createdEntry": not matched and changed,
+        "ymlFile": str(yml_path.resolve()), "serveKey": serve_key,
+        "contextPath": ctx_val, "externalPrefix": ext_prefix,
+        "servePrefixes": {k: v.get("context-path", "") for k, v in serve_map.items()},
+        "warnings": warnings,
+    }
+
+
+def find_cloud_gateway_yml_files(project_root: Path) -> list[Path]:
+    gw_dirs = [d for d in sorted(project_root.iterdir()) if d.is_dir() and d.name.endswith("-gateway") and not d.name.startswith(".")]
+    if not gw_dirs:
+        gw_dirs = [d for d in sorted(project_root.iterdir()) if d.is_dir() and d.name == "gateway"]
+    out: list[Path] = []
+    for d in gw_dirs:
+        res = d / "src" / "main" / "resources"
+        if not res.is_dir():
+            continue
+        app_yml = res / "application.yml"
+        if app_yml.is_file():
+            out.append(app_yml)
+        for extra in sorted(res.glob("application*.yml")):
+            if extra != app_yml and extra.name in ("application.yaml", "application-dev.yml", "application-test.yml", "application-prod.yml"):
+                t = read_text(extra)
+                if yaml_mapping_lines(t.splitlines()) and ("routes" in t or "knife4j" in t):
+                    out.append(extra)
+        if not out:
+            for extra in (res / "application.yaml", res / "bootstrap.yml"):
+                if extra.is_file():
+                    out.append(extra)
+    return out
+
+
+def parse_gateway_routes(yml_text: str) -> tuple[list[dict], tuple[str, ...] | None]:
+    """解析网关 yml 中 spring.cloud.gateway.*.routes 列表，返回 (路由项列表, routes 键路径)。"""
+    lines = yml_text.splitlines()
+    found = yaml_mapping_lines(lines)
+    routes_paths = [p for p in found if p[-1] == "routes" and p[:3] == ("spring", "cloud", "gateway")]
+    if not routes_paths:
+        routes_paths = [p for p in found if p[-1] == "routes"]
+    if not routes_paths:
+        return [], None
+    r_path = sorted(routes_paths, key=lambda p: (len(p) != 6, len(p)))[0]
+    r_idx, r_indent, _ = found[r_path]
+    _end, _ci, _lc = mapping_block_bounds(lines, r_idx, len(r_indent))
+    r_ind_len = len(r_indent)
+    item_indent = ""
+    item_starts: list[int] = []
+    for j in range(r_idx + 1, _end):
+        ln = lines[j]
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        cur_ind = len(ln) - len(ln.lstrip(" "))
+        if s.startswith("- ") or s == "-":
+            if not item_indent:
+                item_indent = ln[:cur_ind]
+            if cur_ind == len(item_indent):
+                item_starts.append(j)
+    items: list[dict] = []
+    for idx, st in enumerate(item_starts):
+        block_limit = item_starts[idx + 1] if idx + 1 < len(item_starts) else _end
+        last_content = st
+        for k in range(st, block_limit):
+            ln = lines[k]
+            if ln.strip() and not ln.strip().startswith("#"):
+                last_content = k
+        chunk = "\n".join(lines[st: last_content + 1])
+        # 从 chunk 中提取 key: value（忽略行首 '-'）
+        def grab(key: str) -> str:
+            m = re.search(rf"^[^\n]*\b{re.escape(key)}\s*:\s*([^\n#]+)", chunk, flags=re.M)
+            return m.group(1).strip().strip("'\"") if m else ""
+        pm = re.search(r"Path=\s*([^,\n]+)", chunk)
+        path_pred = pm.group(1).strip() if pm else ""
+        rid = grab("id")
+        uri = grab("uri")
+        items.append({
+            "id": rid, "uri": uri, "path": path_pred,
+            "hasStripPrefix": bool(re.search(r"StripPrefix=", chunk)),
+            "start_idx": st, "content_end_idx": last_content,
+        })
+    return items, r_path
+
+
+def external_prefix_from_path_predicate(path_pred: str) -> str:
+    p = (path_pred or "").strip()
+    p = re.sub(r"/?\*+$", "", p)  # /module-erp/** -> /module-erp
+    return normalize_external_prefix(p)
+
+
+def _insert_route_block_into_yml(yml_text: str, route_block: str, anchor_id: str = "module-business") -> str:
+    lines = yml_text.splitlines()
+    items, r_path = parse_gateway_routes(yml_text)
+    if r_path is None:
+        # 网关文件尚未声明 routes：在 spring.cloud.gateway.server.webflux 或 spring.cloud.gateway 下补建 routes
+        found = yaml_mapping_lines(lines)
+        target_parent = None
+        for cand in (("spring", "cloud", "gateway", "server", "webflux"), ("spring", "cloud", "gateway")):
+            if cand in found:
+                target_parent = cand
+                break
+        if target_parent is None:
+            target_parent = ("spring", "cloud", "gateway", "server", "webflux")
+        return insert_block_under_key(yml_text, target_parent, "routes:\n" + route_block, ensure_parents=True)
+    r_idx, r_indent, _ = yaml_mapping_lines(lines)[r_path]
+    if items:
+        chosen = next((it for it in items if it["id"] == anchor_id), None) or items[-1]
+        pos = chosen["content_end_idx"] + 1
+        item_indent = lines[chosen["start_idx"]][: len(lines[chosen["start_idx"]]) - len(lines[chosen["start_idx"]].lstrip(" "))]
+    else:
+        _end, child_indent, last_content = mapping_block_bounds(lines, r_idx, len(r_indent))
+        pos = last_content + 1
+        item_indent = child_indent
+    formatted = [item_indent + raw if raw.strip() else "" for raw in route_block.splitlines()]
+    return "\n".join(lines[:pos] + formatted + lines[pos:]) + "\n"
+
+
+def ensure_cloud_gateway_config(project_root: Path, service_name: str, title: str,
+                                desired_route_prefix: str = "", work_dir: Path | None = None,
+                                dry_run: bool = False) -> dict:
+    """检查（并幂等补齐）cloud 网关模块的路由配置与 knife4j OpenAPI 聚合配置。
+
+    - 路由：已有 id==service_name 或 uri==lb://service_name 的路由时复用其 Path 外部前缀（不改用户前缀）；
+      缺失时插入带 StripPrefix=1 的显式路由（优先插在 module-business 路由旁，否则插在 routes 列表末尾）。
+    - OpenAPI：knife4j.gateway.discover.service-config 下缺少 <service_name> 时按现有最大 order+1 补齐
+      group-name 与 context-path: /；若被误加进 excluded-services 则移除。
+    """
+    project_root = Path(project_root).resolve()
+    warnings: list[str] = []
+    gw_files = find_cloud_gateway_yml_files(project_root)
+    result: dict = {
+        "checked": True, "gatewayFound": bool(gw_files), "gatewayFiles": [str(p.resolve()) for p in gw_files],
+        "gatewayChanged": False, "routePrefixUsed": normalize_external_prefix(desired_route_prefix) or f"/{service_name}",
+        "route": {}, "openApi": {}, "warnings": warnings,
+    }
+    if not gw_files:
+        warnings.append(f"未找到网关模块 application.yml（项目根 {project_root} 下 *-gateway/src/main/resources），请人工检查 {service_name} 的路由与 knife4j OpenAPI 配置。")
+        result["route"] = {"checked": False, "reason": "gateway yml not found"}
+        result["openApi"] = {"checked": False, "reason": "gateway yml not found"}
+        return result
+
+    main_file = next((p for p in gw_files if p.name == "application.yml"), gw_files[0])
+    # 1) 路由检查（在声明了 routes 的文件中找；都没有则在主文件补建）
+    route_candidates = [p for p in gw_files if parse_gateway_routes(read_text(p))[1] is not None]
+    route_file = route_candidates[0] if route_candidates else main_file
+    r_txt = read_text(route_file)
+    r_items, r_path = parse_gateway_routes(r_txt)
+    r_match = next((it for it in r_items if it["id"] == service_name or it["uri"] == f"lb://{service_name}"), None)
+    route_changed = False
+    if r_match:
+        ext_pref = external_prefix_from_path_predicate(r_match["path"]) if r_match["path"] else normalize_external_prefix(desired_route_prefix) or f"/{service_name}"
+        has_sp = r_match["hasStripPrefix"]
+        result["route"] = {
+            "checked": True, "status": "exists", "existed": True, "changed": False,
+            "id": r_match["id"], "uri": r_match["uri"], "path": r_match["path"],
+            "stripPrefix": has_sp, "externalPrefix": ext_pref, "file": str(route_file.resolve()),
+        }
+        result["routePrefixUsed"] = ext_pref
+        if r_match["path"] and not has_sp and ext_pref:
+            warnings.append(f"网关路由 {r_match['id']} 的 Path={r_match['path']} 未配置 StripPrefix=1；若模块 Controller 不带 {ext_pref} 前缀映射，请检查转发路径。")
+    else:
+        ext_pref = normalize_external_prefix(desired_route_prefix) or f"/{service_name}"
+        path_pattern = f"{ext_pref}/**" if ext_pref else "/**"
+        route_block = (
+            f"# {title}（code-maker 业务模块）\n"
+            f"- id: {service_name}\n"
+            f"  uri: lb://{service_name}\n"
+            f"  predicates:\n"
+            f"    - Path={path_pattern}\n"
+            f"  filters:\n"
+            f"    - StripPrefix=1\n"
+        )
+        new_r_txt = _insert_route_block_into_yml(r_txt, route_block)
+        route_changed = (new_r_txt != r_txt)
+        route_file_txt_after = new_r_txt
+        r_txt = new_r_txt
+        result["route"] = {
+            "checked": True, "status": "added" if route_changed else "exists",
+            "existed": False, "changed": route_changed, "path": path_pattern,
+            "stripPrefix": True, "externalPrefix": ext_pref, "file": str(route_file.resolve()),
+        }
+        result["routePrefixUsed"] = ext_pref
+
+    # 2) OpenAPI (knife4j) 检查
+    oa_candidates = [p for p in gw_files if any(kp[:1] == ("knife4j",) and kp[-1] == "service-config" for kp in yaml_mapping_lines(read_text(p).splitlines()))]
+    oa_file = oa_candidates[0] if oa_candidates else main_file
+    o_txt = read_text(oa_file)
+    # 若路由刚改过且同一文件，先把路由改动合并进内存文本，避免覆盖
+    if route_file.resolve() == oa_file.resolve() and route_changed:
+        o_txt = route_file_txt_after
+    oa_lines = o_txt.splitlines()
+    o_found = yaml_mapping_lines(oa_lines)
+    sc_paths = [p for p in o_found if p[:1] == ("knife4j",) and p[-1] == "service-config"]
+    oa_changed = False
+    openapi_info: dict = {"checked": True}
+    if sc_paths:
+        sc_path = sorted(sc_paths, key=len)[0]
+        sc_idx, sc_indent, _ = o_found[sc_path]
+        _end, child_indent, last_content = mapping_block_bounds(oa_lines, sc_idx, len(sc_indent))
+        # 扫描 service-config 子项
+        sub_indent = ""
+        child_keys: list[tuple[str, int, int]] = []  # (key, start, last_content)
+        for j in range(sc_idx + 1, _end):
+            ln = oa_lines[j]
+            s = ln.strip()
+            if not s or s.startswith("-"):
+                continue
+            cur_ind = len(ln) - len(ln.lstrip(" "))
+            m = re.match(r"^([A-Za-z0-9_.-]+)\s*:\s*(.*)$", s)
+            if not m:
+                continue
+            if not sub_indent and cur_ind > len(sc_indent):
+                sub_indent = ln[:cur_ind]
+            if sub_indent and cur_ind == len(sub_indent) and ln.startswith(sub_indent):
+                child_keys.append((m.group(1), j, j))
+        child_map: dict[str, int] = {}
+        max_order = 0
+        for idx_c, (ck, st, _e) in enumerate(child_keys):
+            nxt = child_keys[idx_c + 1][1] if idx_c + 1 < len(child_keys) else (_end)
+            lc = st
+            for k2 in range(st, nxt):
+                if oa_lines[k2].strip() and not oa_lines[k2].strip().startswith("#"):
+                    lc = k2
+            child_map[ck] = st
+            chunk = "\n".join(oa_lines[st: lc + 1])
+            om = re.search(r"^\s*order\s*:\s*(\d+)", chunk, flags=re.M)
+            if om:
+                max_order = max(max_order, int(om.group(1)))
+        new_order = max_order + 1 if max_order else max(len(child_keys) + 1, 10)
+
+        # 检查 excluded-services 是否误排了新模块
+        removed_from_excluded = False
+        exc_paths = [p for p in o_found if p[:1] == ("knife4j",) and p[-1] == "excluded-services"]
+        working_lines = o_txt.splitlines()
+        for ep in exc_paths:
+            e_idx, e_indent, _ = yaml_mapping_lines(working_lines)[ep]
+            e_end, _eci, _elc = mapping_block_bounds(working_lines, e_idx, len(e_indent))
+            to_del = []
+            for j in range(e_idx + 1, e_end):
+                if working_lines[j].strip() in (f"- {service_name}", f"- '{service_name}'", f'- "{service_name}"'):
+                    to_del.append(j)
+            for j in reversed(to_del):
+                del working_lines[j]
+                removed_from_excluded = True
+        if removed_from_excluded:
+            o_txt = "\n".join(working_lines) + "\n"
+            oa_changed = True
+            o_found = yaml_mapping_lines(o_txt.splitlines())
+            sc_idx, sc_indent, _ = o_found[sc_path]
+
+        if service_name in child_map and not removed_from_excluded:
+            sc_lines = o_txt.splitlines()
+            c_st = child_map[service_name]
+            c_end = len(sc_lines)
+            for k2 in range(c_st + 1, len(sc_lines)):
+                l2 = sc_lines[k2]
+                if l2.strip() and not l2.strip().startswith("#") and (len(l2) - len(l2.lstrip(" "))) <= len(sub_indent):
+                    c_end = k2
+                    break
+            sub_chunk = "\n".join(sc_lines[c_st:c_end])
+            has_gn = bool(re.search(r"^\s*group-name\s*:\s*\S", sub_chunk, flags=re.M))
+            openapi_info.update({"status": "exists", "existed": True, "changed": False, "groupNamePresent": has_gn})
+            if not has_gn and not dry_run:
+                o_txt = yaml_set(o_txt, (*sc_path, service_name, "group-name"), f'"{title.replace(chr(34), "")}"')
+                oa_changed = True
+                openapi_info["changed"] = True
+        else:
+            if service_name not in child_map:
+                safe_title = title.replace('"', "'")
+                entry_block = (
+                    f"{service_name}:\n"
+                    f"  # 排序\n"
+                    f"  order: {new_order}\n"
+                    f"  # 前端显示名称\n"
+                    f'  group-name: "{safe_title}"\n'
+                    f"  # 重新指定basePath，一般在OpenAPI3规范中需要\n"
+                    f"  context-path: /\n"
+                )
+                # 直接插入到 service-config 子块末尾（重新计算当前 o_txt 的边界）
+                cur_lines = o_txt.splitlines()
+                cur_sc = yaml_mapping_lines(cur_lines)[sc_path]
+                _e2, cur_child_ind, cur_last = mapping_block_bounds(cur_lines, cur_sc[0], len(cur_sc[1]))
+                ind_use = cur_child_ind
+                block_lines = [(ind_use + raw) if raw.strip() else "" for raw in entry_block.splitlines()]
+                cur_lines = cur_lines[: cur_last + 1] + block_lines + cur_lines[cur_last + 1:]
+                o_txt = "\n".join(cur_lines) + "\n"
+                oa_changed = True
+                openapi_info.update({"status": "added", "existed": False, "changed": True, "order": new_order})
+            else:
+                # 刚因为移除 excluded 重算时 service_name 不在 child_map（已加过），检查确认
+                cur_lines = o_txt.splitlines()
+                o_found2 = yaml_mapping_lines(cur_lines)
+                openapi_info.update({"status": "exists", "existed": service_name in {p[-1] for p in o_found2 if p[:-1] == sc_path}, "changed": False})
+        openapi_info["enabled"] = yaml_get(o_txt, ("knife4j", "gateway", "enabled"), True)
+        openapi_info["strategy"] = yaml_get(o_txt, ("knife4j", "gateway", "strategy"), "discover")
+        openapi_info["file"] = str(oa_file.resolve())
+        if openapi_info.get("enabled") in (False, "false"):
+            warnings.append("网关 knife4j.gateway.enabled 为 false，文档聚合未开启，请确认是否需要开启。")
+    else:
+        openapi_info.update({
+            "status": "missing-service-config", "configured": False,
+            "file": str(oa_file.resolve()),
+        })
+        snippet = (
+            f"knife4j:\n  gateway:\n    enabled: true\n    strategy: discover\n    discover:\n      enabled: true\n      version: openapi3\n      service-config:\n"
+            f"        {service_name}:\n          order: 99\n          group-name: \"{title.replace(chr(34), '')}\"\n          context-path: /\n"
+        )
+        openapi_info["suggestedSnippet"] = snippet
+        if work_dir:
+            wd = Path(work_dir)
+            wd.mkdir(parents=True, exist_ok=True)
+            (wd / f"{service_name}-openapi-snippet.yml").write_text(snippet, encoding="utf-8")
+        warnings.append(f"网关 {oa_file.name} 未找到 knife4j.gateway.*.service-config（可能 knife4j 配置在 Nacos gateway.yml 或策略非 discover），已生成建议片段，请确认 {service_name} 的 OpenAPI 聚合配置。")
+    result["openApi"] = openapi_info
+
+    # 合并写回改动文件（路由文件与 OpenAPI 文件可能不同）
+    per_file: dict[Path, tuple[str, bool]] = {route_file.resolve(): (r_txt, route_changed)}
+    if route_file.resolve() == oa_file.resolve():
+        per_file[route_file.resolve()] = (o_txt, route_changed or oa_changed)
+    else:
+        per_file[oa_file.resolve()] = (o_txt, oa_changed)
+    gw_changed_any = False
+    changed_files: list[str] = []
+    for fp, (new_t, is_ch) in per_file.items():
+        if is_ch and not dry_run:
+            orig_t = read_text(fp)
+            if orig_t != new_t:
+                if not gw_changed_any:
+                    backup_file(fp, work_dir or (CACHE_ROOT / "work" / "module-ensure"), "gateway")
+                fp.write_text(new_t, encoding="utf-8")
+                gw_changed_any = True
+                changed_files.append(str(fp))
+    result["gatewayChanged"] = gw_changed_any
+    result["changedFiles"] = changed_files
+
+    # 3) 只读检查 Nacos 配置包是否覆盖了路由或 knife4j（Spring 高优先级 list 会整体覆盖本地 list）
+    nacos_overrides = check_nacos_gateway_overrides(project_root, service_name)
+    if nacos_overrides:
+        result["nacosOverrides"] = nacos_overrides
+        warnings.extend(nacos_overrides.get("warnings") or [])
+        if work_dir and (nacos_overrides.get("suggestedRouteYaml") or nacos_overrides.get("suggestedKnife4jYaml")):
+            wd = Path(work_dir)
+            wd.mkdir(parents=True, exist_ok=True)
+            patch_doc = "# 检测到 Nacos 中存在覆盖本地网关的 routes/knife4j 配置，请将以下片段合入 Nacos 对应命名空间与分组的 gateway.yml 后发布\n"
+            patch_doc += (nacos_overrides.get("suggestedRouteYaml") or "") + "\n" + (nacos_overrides.get("suggestedKnife4jYaml") or "")
+            (wd / f"{service_name}-nacos-gateway-patch.yml").write_text(patch_doc, encoding="utf-8")
+    return result
+
+
+def check_nacos_gateway_overrides(project_root: Path, service_name: str) -> dict | None:
+    """只读检查 _ini/nacos/nacos-config.zip 内的 gateway.yml 是否覆盖了 routes 列表或 knife4j。"""
+    import zipfile
+    zip_path = project_root / "_ini" / "nacos" / "nacos-config.zip"
+    if not zip_path.is_file():
+        return None
+    warnings: list[str] = []
+    has_routes_override = False
+    has_knife4j_override = False
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            for name in zf.namelist():
+                if not name.endswith("/gateway.yml") and name != "gateway.yml":
+                    continue
+                txt = zf.read(name).decode("utf-8", errors="replace")
+                clean_lines = [ln for ln in txt.splitlines() if not ln.lstrip().startswith("#")]
+                clean_txt = "\n".join(clean_lines)
+                _items, rp = parse_gateway_routes(clean_txt)
+                if rp is not None and (not _items or not any(it["id"] == service_name or it["uri"] == f"lb://{service_name}" for it in _items)):
+                    has_routes_override = True
+                found = yaml_mapping_lines(clean_lines)
+                if any(p[:2] == ("knife4j", "gateway") for p in found):
+                    if not any(p[:2] == ("knife4j", "gateway") and p[-2] == "service-config" and p[-1] == service_name for p in found):
+                        has_knife4j_override = True
+    except Exception as e:  # noqa: BLE001
+        return {"warnings": [f"读取 nacos-config.zip 检查网关覆盖配置失败: {e}"]}
+    if not has_routes_override and not has_knife4j_override:
+        return None
+    if has_routes_override:
+        warnings.append(f"Nacos 配置包 nacos-config.zip 的 gateway.yml 中存在 routes 列表且未包含 {service_name}（运行时高优先级列表会整体覆盖本地 application.yml 的 routes），需将新模块路由同步发布到 Nacos 对应分组的 gateway.yml。")
+    if has_knife4j_override:
+        warnings.append(f"Nacos 配置包 gateway.yml 中覆盖了 knife4j.gateway 配置但未包含 {service_name} 的服务文档项，需同步发布到 Nacos gateway.yml。")
+    return {
+        "routesOverrideMissing": has_routes_override,
+        "knife4jOverrideMissing": has_knife4j_override,
+        "suggestedRouteYaml": (
+            f"spring:\n  cloud:\n    gateway:\n      server:\n        webflux:\n          routes:\n            - id: {service_name}\n              uri: lb://{service_name}\n              predicates:\n                - Path=/{service_name}/**\n              filters:\n                - StripPrefix=1\n"
+        ) if has_routes_override else "",
+        "suggestedKnife4jYaml": "",
+        "warnings": warnings,
+    }
 
 
 def module_ports_from_yml(module_dir: Path) -> tuple[int, int, int]:
@@ -601,6 +1261,18 @@ def list_modules(project_root: Path, scaffold: str = "") -> dict:
         parent_modules = pom_list_modules(read_text(parent_pom)) if parent_pom.is_file() else []
         settings = project_root / "settings.gradle"
         settings_txt = read_text(settings) if settings.is_file() else ""
+        # 读取网关显式路由的 serviceName/id -> 外部 Path 前缀映射（例如 module-system 外部前缀是 /system 而非 /module-system）
+        gw_route_map: dict[str, str] = {}
+        gw_files = find_cloud_gateway_yml_files(project_root)
+        gw_app = next((p for p in gw_files if p.name == "application.yml"), gw_files[0]) if gw_files else None
+        if gw_app:
+            r_items, _rp = parse_gateway_routes(read_text(gw_app))
+            for it in r_items:
+                ep = external_prefix_from_path_predicate(it["path"]) if it["path"] else ""
+                if it["uri"].startswith("lb://"):
+                    gw_route_map[it["uri"][5:]] = ep
+                if it["id"]:
+                    gw_route_map.setdefault(it["id"], ep)
         for sub in sorted(container.iterdir()):
             if not sub.is_dir() or not ((sub / "pom.xml").is_file() or (sub / "build.gradle").is_file() or (sub / "src").is_dir()):
                 continue
@@ -620,13 +1292,16 @@ def list_modules(project_root: Path, scaffold: str = "") -> dict:
             short = module_key_from_dir(sub.name)
             is_fw = short in FRAMEWORK_SHORT_SLUGS
             is_biz = (short == "business") or (not is_fw and app is not None)
+            eff_svc = service_name or art
+            mp = gw_route_map.get(eff_svc, "/" + eff_svc) if gw_route_map else "/" + eff_svc
             modules.append({
                 "moduleKey": short,
                 "dirName": sub.name,
                 "path": str(sub.resolve()),
                 "artifactId": art,
-                "serviceName": service_name or art,
-                "modulePath": "/" + (service_name or art),
+                "serviceName": eff_svc,
+                "modulePath": mp,
+                "urlPrefix": mp,
                 "title": title or desc,
                 "basePackage": base_pkg,
                 "isBootApp": app is not None,
@@ -669,6 +1344,8 @@ def list_modules(project_root: Path, scaffold: str = "") -> dict:
         container = find_single_modules_container(project_root)
     except Exception:
         container = project_root / "modules"
+    taybct_yml = find_single_application_taybct(project_root)
+    serve_map = read_taybct_serve_entries(read_text(taybct_yml)) if taybct_yml else {}
     if container.is_dir():
         for sub in sorted(container.iterdir()):
             if not sub.is_dir() or not ((sub / "pom.xml").is_file() or (sub / "build.gradle").is_file()):
@@ -679,13 +1356,20 @@ def list_modules(project_root: Path, scaffold: str = "") -> dict:
             bp = detect_module_base_package(sub, f"{run_base_parent}.module.{pkg_segment(short)}")
             run_pom_txt = read_text(run_dir / "pom.xml") if (run_dir / "pom.xml").is_file() else ""
             run_bg_txt = read_text(run_dir / "build.gradle") if (run_dir / "build.gradle").is_file() else ""
+            m_srv = match_serve_entry_for_module(serve_map, short, sub.name, art)
+            serve_key = m_srv[0] if m_srv else ""
+            ctx_path = (m_srv[1].get("context-path") or "") if m_srv else ""
+            mp = normalize_external_prefix(ctx_path) if ctx_path else ""
             modules.append({
                 "moduleKey": short,
                 "dirName": sub.name,
                 "path": str(sub.resolve()),
                 "artifactId": art,
                 "serviceName": "",
-                "modulePath": "",
+                "modulePath": mp,
+                "urlPrefix": mp,
+                "contextPath": ctx_path,
+                "serveKey": serve_key,
                 "title": short,
                 "basePackage": bp,
                 "isBootApp": module_application(sub) is not None,
@@ -766,6 +1450,7 @@ def scaffold_cloud_module(project_root: Path, short_slug: str, title: str, templ
             "moduleDir": str(target.resolve()), "moduleDirName": dir_name, "artifactId": art_id,
             "serviceName": service_name, "basePackage": base_pkg, "port": ports["dev"]["server"],
             "dubboPort": ports["dev"]["dubbo"], "qosPort": ports["dev"]["qos"], "templateModule": str(template_dir),
+            "modulePath": "/" + service_name, "urlPrefix": "/" + service_name,
         }
 
     if target.exists() and (target / "src" / "main" / "java").is_dir() and any((target / "src" / "main" / "java").rglob("*.java")):
@@ -870,62 +1555,27 @@ def scaffold_cloud_module(project_root: Path, short_slug: str, title: str, templ
             reg["rootPomModule"] = pom_add_module(root_pom, f"{modules_container.name}/{dir_name}" if f"{modules_container.name}/{dir_name}" not in mods else dir_name)
     reg["settingsGradle"] = gradle_add_include(project_root / "settings.gradle", target, project_root)
 
-    # 6) 网关显式路由（在模板 business 显式路由旁幂等插入同风格路由；discovery locator 也能按服务名自动路由）
-    reg["gatewayRoute"] = add_gateway_route(project_root, service_name, title, template_short_name="module-business", work_dir=work_dir)
-    if not reg["gatewayRoute"]:
-        warnings.append("未在网关本地 application.yml 找到 business 显式路由模板（可能网关路由放在 Nacos 或纯 discovery locator），已依赖服务名路由；若网关自定义了路由表请确认 /" + service_name + " 已转发。")
+    # 6) 网关路由与 OpenAPI（knife4j）检查（复用 ensure_cloud_gateway_config 统一幂等处理）
+    gw_res = ensure_cloud_gateway_config(project_root, service_name, title, work_dir=work_dir)
+    reg["gatewayRoute"] = bool(gw_res["route"].get("existed") or gw_res["route"].get("changed"))
+    reg["gatewayCheck"] = gw_res
+    warnings.extend(gw_res.get("warnings") or [])
+    route_prefix_used = gw_res.get("routePrefixUsed") or f"/{service_name}"
 
     return {
         "moduleDir": str(target.resolve()), "moduleDirName": dir_name, "artifactId": art_id,
         "serviceName": service_name, "basePackage": base_pkg,
         "port": ports["dev"]["server"], "dubboPort": ports["dev"]["dubbo"], "qosPort": ports["dev"]["qos"],
+        "modulePath": route_prefix_used, "urlPrefix": route_prefix_used,
         "templateModule": str(template_dir), "copiedJava": copied_java, "registrations": reg, "warnings": warnings,
+        "gatewayChanged": bool(gw_res.get("gatewayChanged")),
     }
 
 
 def add_gateway_route(project_root: Path, service_name: str, title: str, template_short_name: str = "module-business", work_dir: Path | None = None) -> bool:
-    gw_cands = [p for p in project_root.glob("*-gateway/src/main/resources/application.yml")] + \
-               [p for p in project_root.glob("*-gateway/src/main/resources/bootstrap.yml")]
-    for gw in gw_cands:
-        txt = read_text(gw)
-        if f"Path=/{service_name}/**" in txt or f"id: {service_name}\n" in txt:
-            return True
-        # 找模板路由块（- id: module-business 或任意 Path=/... 显式业务路由作为锚点）
-        anchor_m = re.search(
-            rf"(?P<indent>[ \t]*)- id:\s*{re.escape(template_short_name)}\s*\n(?P<body>(?:(?!^[ \t]*- id:).*\n?)+)",
-            txt, flags=re.M,
-        )
-        if not anchor_m:
-            continue
-        indent = anchor_m.group("indent")
-        sub = indent + "  "
-        block = (
-            f"{indent}# {title}（code-maker 按大类生成业务模块）\n"
-            f"{indent}- id: {service_name}\n"
-            f"{sub}uri: lb://{service_name}\n"
-            f"{sub}predicates:\n"
-            f"{sub}  - Path=/{service_name}/**\n"
-            f"{sub}filters:\n"
-            f"{sub}  - StripPrefix=1\n"
-        )
-        # 插入锚点路由块之后、下一个顶级键（如 taybct:）之前；anchor_m 贪婪到下一个 - id: 前，需裁掉下一个非本块行
-        body = anchor_m.group(0)
-        # 按下一个同级 '- id:' 或下一个缩进小于 indent 的非空行截断
-        lines_after = body.splitlines(keepends=True)[1:]
-        cut = len(lines_after)
-        for i, ln in enumerate(lines_after):
-            if not ln.strip():
-                continue
-            cur_ind = len(ln) - len(ln.lstrip(" "))
-            if cur_ind <= len(indent):
-                cut = i
-                break
-        insert_pos = anchor_m.start() + sum(len(x) for x in lines_after[:cut])
-        if work_dir:
-            backup_file(gw, work_dir, "gateway")
-        gw.write_text(txt[:insert_pos] + block + txt[insert_pos:], encoding="utf-8")
-        return True
-    return False
+    """兼容旧调用：等价于 ensure_cloud_gateway_config 的路由检查并确保已配置。"""
+    res = ensure_cloud_gateway_config(project_root, service_name, title, work_dir=work_dir)
+    return bool(res.get("route", {}).get("existed") or res.get("route", {}).get("changed"))
 
 
 def scaffold_single_module(project_root: Path, short_slug: str, title: str, template_dir: Path | None, work_dir: Path, dry_run: bool) -> dict:
@@ -948,8 +1598,22 @@ def scaffold_single_module(project_root: Path, short_slug: str, title: str, temp
     tpl_dir_name = template_dir.name if template_dir else (container.name + "-module-scheduling")
     tpl_pom_txt = read_text(template_dir / "pom.xml") if (template_dir and (template_dir / "pom.xml").is_file()) else ""
     tpl_art = pom_artifact_id(tpl_pom_txt) or tpl_dir_name
-    dir_name, art_id = derive_artifact_and_dir(tpl_dir_name, tpl_art, short_slug)
+
+    # 目录命名与层级严格对齐同容器下的 module-system 兄弟目录（放在 modules 下与 module-system 同级）：
+    # 例如 modules/module-system -> modules/module-<slug>；spring-taybct-modules/spring-taybct-module-system -> .../spring-taybct-module-<slug>
+    sys_dirs = sorted(
+        [d for d in container.iterdir() if d.is_dir() and (d.name == "module-system" or re.search(r"-module-system$", d.name))],
+        key=lambda d: (0 if d.name == "module-system" else 1, d.name),
+    ) if container.is_dir() else []
+    if sys_dirs:
+        sys_pom = sys_dirs[0] / "pom.xml"
+        sys_art = pom_artifact_id(read_text(sys_pom)) if sys_pom.is_file() else ""
+        dir_name, art_id = derive_artifact_and_dir(sys_dirs[0].name, sys_art or sys_dirs[0].name, short_slug)
+    else:
+        dir_name, art_id = derive_artifact_and_dir(tpl_dir_name, tpl_art, short_slug)
     target = container / dir_name
+    # 硬约束：新建模块父目录必须就是 module-system 所在的模块容器目录（绝不落在 run 下或项目根目录）
+    assert target.parent.resolve() == container.resolve(), f"single 新模块必须位于 {container} 下，实际计算为 {target}"
 
     # groupId：优先取模板模块自身 groupId，否则取 modules 父 pom groupId
     tpl_gid, tpl_ver = pom_group_version(tpl_pom_txt) if tpl_pom_txt else ("", "")
@@ -961,10 +1625,14 @@ def scaffold_single_module(project_root: Path, short_slug: str, title: str, temp
         tpl_gid, tpl_ver = pom_group_version(root_pom_txt)
 
     if dry_run:
+        preview_ctx = default_single_context_path(short_slug)
+        preview_ext = normalize_external_prefix(preview_ctx)
         return {
             "moduleDir": str(target.resolve()), "moduleDirName": dir_name, "artifactId": art_id,
             "serviceName": "", "basePackage": base_pkg, "port": None, "dubboPort": None, "qosPort": None,
             "templateModule": str(template_dir) if template_dir else "",
+            "contextPath": preview_ctx, "modulePath": preview_ext, "urlPrefix": preview_ext,
+            "modulesDir": str(container.resolve()),
         }
 
     (target / "src" / "main" / "java" / Path(*base_pkg.split("."))).mkdir(parents=True, exist_ok=True)
@@ -1030,11 +1698,17 @@ def scaffold_single_module(project_root: Path, short_slug: str, title: str, temp
     mapper_ok, mapper_updated, mapper_msg = ensure_mapper_scan_covers(run_app, f"{base_pkg}.mapper", work_dir)
     reg["mapperScanUpdated"] = mapper_updated
 
+    # 检查 application-taybct.yml 中关于请求前缀的配置（taybct.serve.<key>.context-path），缺失则补齐
+    serve_res = ensure_single_module_prefix(project_root, short_slug, target.name, art_id, work_dir=work_dir, create=True)
+    ext_prefix = serve_res["externalPrefix"]
+
     return {
         "moduleDir": str(target.resolve()), "moduleDirName": dir_name, "artifactId": art_id,
         "serviceName": "", "basePackage": base_pkg, "port": None, "dubboPort": None, "qosPort": None,
         "templateModule": str(template_dir) if template_dir else "", "registrations": reg,
-        "mapperScanMessage": mapper_msg, "warnings": [],
+        "mapperScanMessage": mapper_msg, "warnings": list(serve_res.get("warnings") or []),
+        "contextPath": serve_res["contextPath"], "serveKey": serve_res["serveKey"], "serveCheck": serve_res,
+        "modulePath": ext_prefix, "urlPrefix": ext_prefix, "modulesDir": str(container.resolve()),
     }
 
 
@@ -1082,6 +1756,75 @@ def resolve_existing_target(project_root: Path, scaffold: str, explicit: str, in
 def ensure_module(project_root: Path, scaffold: str, module_key: str, title: str = "",
                   existing_module: str = "", template_module: str = "", create: bool = True,
                   dry_run: bool = False, work_dir: Path | None = None) -> dict:
+    res = _ensure_module_raw(
+        project_root, scaffold, module_key, title=title, existing_module=existing_module,
+        template_module=template_module, create=create, dry_run=dry_run, work_dir=work_dir,
+    )
+    if not res.get("ok"):
+        return res
+    # 无论新建还是复用（含 existingModule / 默认模块），每生成/定位一个模块都做一次对应配置检查：
+    # cloud 检查网关路由与 knife4j OpenAPI 配置；single 检查 application-taybct.yml 请求前缀配置。
+    project_root_r = Path(project_root).resolve()
+    scaffold_r = scaffold or detect_scaffold(project_root_r) or "cloud"
+    wd = Path(work_dir) if work_dir else (CACHE_ROOT / "work" / f"module-ensure-{project_root_r.name}")
+    short_slug = normalize_short_slug(res.get("moduleKey") or module_key)
+    check_title = title or res.get("title") or short_slug
+    extra_warnings: list[str] = []
+    if scaffold_r == "cloud":
+        svc = res.get("serviceName") or f"module-{short_slug}"
+        desired = res.get("modulePathOverrideDesired") or ""
+        prior_gw_changed = bool((res.get("gatewayCheck") or {}).get("gatewayChanged")) or bool(res.get("gatewayChanged")) \
+            or bool(((res.get("registrations") or {}).get("gatewayCheck") or {}).get("gatewayChanged"))
+        gw_chk = ensure_cloud_gateway_config(project_root_r, svc, check_title, desired_route_prefix=desired, work_dir=wd, dry_run=dry_run)
+        mp_used = gw_chk.get("routePrefixUsed") or res.get("modulePath") or f"/{svc}"
+        res["modulePath"] = mp_used
+        res["urlPrefix"] = mp_used
+        res["gatewayCheck"] = {
+            "gatewayChanged": prior_gw_changed or bool(gw_chk.get("gatewayChanged")),
+            "route": gw_chk.get("route"), "openApi": gw_chk.get("openApi"),
+            "warnings": gw_chk.get("warnings") or [],
+        }
+        extra_warnings.extend(gw_chk.get("warnings") or [])
+        if (gw_chk.get("route") or {}).get("changed"):
+            extra_warnings.append(f"已为网关补齐服务 {svc} 的路由配置（外部前缀 {mp_used}）；若运行环境开启了 Nacos 动态刷新以外的方式，重启网关后生效。")
+    else:
+        mod_dir_p = Path(res["moduleDir"])
+        is_run_dir = mod_dir_p.name == "run" or mod_dir_p.resolve() == (project_root_r / "run").resolve()
+        if is_run_dir and short_slug in ("run", "business", "default"):
+            # run 启动模块直接承载通用业务：检查 application-taybct.yml 可解析并记录现有前缀，但不改变 /v1 直映射
+            yml_p = find_single_application_taybct(project_root_r)
+            serve_map = read_taybct_serve_entries(read_text(yml_p)) if yml_p else {}
+            res["contextPath"] = "/"
+            res["serveKey"] = ""
+            res["serveCheck"] = {
+                "checked": yml_p is not None, "changed": False, "ymlFile": str(yml_p) if yml_p else "",
+                "servePrefixes": {k: v.get("context-path", "") for k, v in serve_map.items()},
+            }
+            res["modulePath"] = res.get("modulePath") if res.get("modulePathOverrideDesired") else ""
+            res["urlPrefix"] = res["modulePath"]
+            if not yml_p:
+                extra_warnings.append("未找到 application-taybct.yml，请确认单体请求前缀配置文件位置。")
+        else:
+            sv = ensure_single_module_prefix(
+                project_root_r, short_slug, mod_dir_p.name, res.get("artifactId") or "",
+                work_dir=wd, create=not dry_run, dry_run=dry_run,
+            )
+            res["contextPath"] = sv["contextPath"]
+            res["serveKey"] = sv["serveKey"]
+            res["modulePath"] = sv["externalPrefix"]
+            res["urlPrefix"] = sv["externalPrefix"]
+            res["serveCheck"] = {
+                "checked": sv["checked"], "changed": sv["changed"], "ymlFile": sv["ymlFile"],
+                "serveKey": sv["serveKey"], "contextPath": sv["contextPath"],
+            }
+            extra_warnings.extend(sv.get("warnings") or [])
+    res["warnings"] = list(dict.fromkeys(list(res.get("warnings") or []) + extra_warnings))
+    return res
+
+
+def _ensure_module_raw(project_root: Path, scaffold: str, module_key: str, title: str = "",
+                       existing_module: str = "", template_module: str = "", create: bool = True,
+                       dry_run: bool = False, work_dir: Path | None = None) -> dict:
     project_root = Path(project_root).resolve()
     scaffold = scaffold or detect_scaffold(project_root) or "cloud"
     work_dir = Path(work_dir) if work_dir else (CACHE_ROOT / "work" / f"module-ensure-{project_root.name}")
@@ -1141,13 +1884,14 @@ def ensure_module(project_root: Path, scaffold: str, module_key: str, title: str
 def build_info_from_existing(m: dict, scaffold: str, title: str, reused: bool, note: str = "") -> dict:
     base_pkg = m.get("basePackage") or ""
     svc = m.get("serviceName") or ""
-    module_path = ("/" + svc) if (scaffold == "cloud" and svc) else (m.get("modulePath") if scaffold == "cloud" else "")
+    module_path = (m.get("modulePath") or ("/" + svc if svc else "")) if scaffold == "cloud" else (m.get("modulePath") or "")
     return {
         "ok": True, "created": False, "reused": reused, "moduleKey": m["moduleKey"],
         "title": title, "moduleDir": m["path"], "moduleDirName": m["dirName"],
         "artifactId": m["artifactId"], "serviceName": svc, "basePackage": base_pkg,
         "port": m.get("port") or None, "dubboPort": m.get("dubboPort") or None, "qosPort": m.get("qosPort") or None,
         "modulePath": module_path, "urlPrefix": module_path,
+        "contextPath": m.get("contextPath") or "", "serveKey": m.get("serveKey") or "",
         "registrations": {}, "warnings": [],
         "note": note or ("复用已存在的业务模块（未改动模块骨架配置）" if reused else "使用默认模块"),
     }
@@ -1155,19 +1899,22 @@ def build_info_from_existing(m: dict, scaffold: str, title: str, reused: bool, n
 
 def finalize_module_result(info: dict, scaffold: str, title: str, short_slug: str, created: bool, reused: bool, warnings: list[str]) -> dict:
     svc = info.get("serviceName") or ""
-    module_path = ("/" + svc) if (scaffold == "cloud" and svc) else ""
-    out = {
+    module_path = info.get("modulePath") or (("/" + svc) if (scaffold == "cloud" and svc) else "")
+    url_prefix = info.get("urlPrefix", module_path)
+    return {
         "ok": True, "created": created, "reused": reused, "moduleKey": short_slug,
         "title": title, "moduleDir": info["moduleDir"], "moduleDirName": info["moduleDirName"],
         "artifactId": info["artifactId"], "serviceName": svc, "basePackage": info["basePackage"],
         "port": info.get("port"), "dubboPort": info.get("dubboPort"), "qosPort": info.get("qosPort"),
-        "modulePath": module_path, "urlPrefix": module_path,
+        "modulePath": module_path, "urlPrefix": url_prefix,
+        "contextPath": info.get("contextPath", ""), "serveKey": info.get("serveKey", ""),
+        "serveCheck": info.get("serveCheck"),
+        "gatewayChanged": bool(info.get("gatewayChanged") or (info.get("gatewayCheck") or {}).get("gatewayChanged")),
         "templateModule": info.get("templateModule", ""),
         "registrations": info.get("registrations", {}),
         "warnings": list(warnings or []),
         "note": "新建业务模块完成" if created else ("dry-run 预览：尚未写入磁盘" if not created and not reused else "复用已有模块"),
     }
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1302,7 +2049,7 @@ def split_by_plan(project_root: Path, scaffold: str, spec_path: Path, plan_path:
         g_seed_path.write_text(json.dumps(g_seed, ensure_ascii=False, indent=2), encoding="utf-8")
 
         mp = m.get("modulePathOverride") or m["modulePath"]
-        up = m.get("urlPrefixOverride") or (mp if scaffold == "cloud" else "")
+        up = m.get("urlPrefixOverride") or mp
         route_prefix = m.get("routePrefix") or (f"/{short_slug}" if short_slug != "run" else "/business")
         sql_name = short_slug if short_slug != "run" else module_key_from_dir(Path(m["moduleDir"]).name) or "run"
         # 对 run 模块 sqlName 用语义化的模块 key 更直观
@@ -1324,6 +2071,8 @@ def split_by_plan(project_root: Path, scaffold: str, spec_path: Path, plan_path:
             "port": m.get("port"),
             "modulePath": mp,
             "urlPrefix": up,
+            "contextPath": m.get("contextPath") or "",
+            "serveKey": m.get("serveKey") or "",
             "routePrefix": route_prefix,
             "sqlName": sql_name,
             "workDir": str((work_dir / "gen" / short_slug).resolve()),
@@ -1334,6 +2083,11 @@ def split_by_plan(project_root: Path, scaffold: str, spec_path: Path, plan_path:
         })
 
     restart_module_dirs = [m["moduleDir"] for m in modules_out] if scaffold == "cloud" else []
+    gw_changed_any = scaffold == "cloud" and any(bool((m.get("gatewayCheck") or {}).get("gatewayChanged")) for m in resolved_by_dir.values())
+    restart_args = (["--module-dirs", ",".join(restart_module_dirs)] if scaffold == "cloud" else [])
+    if scaffold == "cloud" and gw_changed_any:
+        restart_args.append("--restart-gateway")
+        warnings.append("本次检查已补齐/修改网关路由或 knife4j OpenAPI 配置，重启时需同时重启网关使新配置生效（restartCommandArgs 已包含 --restart-gateway）。")
     execution = {
         "ok": True, "scaffold": scaffold, "projectRoot": str(project_root),
         "workDir": str(work_dir.resolve()),
@@ -1341,7 +2095,9 @@ def split_by_plan(project_root: Path, scaffold: str, spec_path: Path, plan_path:
         "totalTables": len(tables), "moduleCount": len(modules_out),
         "modules": modules_out,
         "restartModuleDirs": restart_module_dirs,
-        "restartCommandArgs": (["--module-dirs", ",".join(restart_module_dirs)] if scaffold == "cloud" else []),
+        "gatewayChanged": gw_changed_any,
+        "restartGateway": gw_changed_any,
+        "restartCommandArgs": restart_args,
         "warnings": warnings,
     }
     plan_out_path = work_dir / "module-execution-plan.json"

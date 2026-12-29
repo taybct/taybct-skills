@@ -331,7 +331,13 @@ def build_sql_bundle(
         norm_items: list[tuple[str, str, str]] = []
         prefix_clean = normalize_prefix(url_prefix)
         for m, rel_path, label, action in (endpoints or []):
-            full_path = join_path(prefix_clean, rel_path)
+            rel_norm = join_path(rel_path)
+            # 防重复拼接：Controller 类级 @RequestMapping 已带模块前缀（如 single 按 taybct.serve 注入 /module-erp/v1/xxx）时，
+            # 即使调用方传了相同的 --url-prefix /module-erp，也不会拼成 /module-erp/module-erp/...
+            if prefix_clean and (rel_norm == prefix_clean or rel_norm.startswith(prefix_clean + "/")):
+                full_path = rel_norm
+            else:
+                full_path = join_path(prefix_clean, rel_path)
             url_perm = f"{m.upper()}:{full_path}"
             p_name = f"{name}-{label}" if not label.startswith(name) else label
             p_name = p_name[:64]
