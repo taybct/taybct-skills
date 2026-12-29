@@ -107,13 +107,13 @@
   - 因此必须用本技能 `scripts/restart_services.py`：先构建业务模块 → 补齐缺失的 4 个必要服务 → 只停并重启 business java 进程 → 合并更新 `run.json` → 复核 4 个必要服务端口在线。
   - single 只有 `run` 一个后端服务，用 `python taybct.py run` 重启最稳妥（它会正确处理 single 的 tools 解包与 `SINGLE_JVM_FLAGS`）。
 
-## 6. 菜单 / 权限与浏览器预览
+## 6. 菜单、接口权限与浏览器预览
 
-taybct 管理后台菜单和动态路由由数据库 `sys_menu` 驱动。只生成 `src/views/<camel>/index.vue` 文件**不会自动出现左侧菜单**。可选方式：
+taybct 管理后台菜单和动态路由由数据库 `sys_menu` 驱动，而接口访问权限由 **`sys_permission`（`url_perm`/`btn_perm`）+ `sys_role_permission`（角色授权）** 驱动。只生成 `src/views/<camel>/index.vue` 文件**不会自动出现左侧菜单**，只配菜单也**不等于接口已授权**。详细模型与 `url_perm` 计算规则见 **`references/menu-and-permission.md`**。
 
-1. **界面配置（推荐，无需改库）**：登录后台 → 系统管理 → 菜单管理，新增菜单：
-   - 组件路径（`component`，相对 `src/views` 不带扩展名）：`<camel>/index`（如 `book/index`）。
-   - 路由地址（`route_path`）：如 `/business/book`；路由名称（`route_name`）与页面 `defineOptions({ name })` 保持一致（如 `BookList`）。
-   - 保存后给当前角色授权该菜单并重新登录/刷新。
-2. **SQL 脚本（用户同意后执行）**：用 `scripts/menu_sql.py` 生成幂等 SQL（按 `route_path` 去重，可选 `--role-id` 同步写 `sys_role_menu`），先在预览/事务确认无误再执行，执行后让用户重新登录或刷新浏览器（清理前端路由缓存）。
+1. **SQL 脚本（默认生成到项目 `sql/business/`，用户同意后才 `--apply` 写库）**：用 `scripts/menu_sql.py` 同时生成幂等的 `sys_menu`（按 `route_path` 去重，可选 `--parent-id` 指定父菜单、`--role-ids` 写 `sys_role_menu`）与 `sys_permission`（自动关联菜单 `menu_id`，`url_perm` 按 `--controller` 扫描全部接口生成 `METHOD:<url-prefix>/v1/<camel>/...`，`btn_perm` 生成 `<camel>:xxx`）以及 `sys_role_permission` 角色授权。用户同意 `--apply` 写库后还须触发 `POST /system/v1/rolePerm/iniConfig` 刷新 Redis 权限缓存，并让用户重新登录或 Ctrl+F5 刷新浏览器（拉取新动态路由）。
+2. **界面手动配置（无需改库）**：若用户选择界面手动添加：
+   - 登录后台 → 系统管理 → 菜单管理，新增菜单：组件路径（`component`）`<camel>/index`、路由地址 `route_path`（如 `/business/book`）、路由名称 `route_name` 与页面 `defineOptions({ name })` 一致（如 `BookList`）。
+   - 在该菜单下添加接口权限（`url_perm` 填 `METHOD:外部请求路径`，如 `POST:/module-business/v1/book/page`；按钮权限 `btn_perm` 如 `book:add`），或在「权限管理」添加后关联到该菜单。
+   - 给当前角色同时授权**菜单**（`sys_role_menu`）与**权限**（`sys_role_permission`，后台角色权限弹窗保存时会自动刷新 Redis 权限缓存），再重新登录/刷新浏览器。
 3. **直接预览**：若项目允许访问静态路由或临时路由，可用浏览器工具直接打开前端 `http://127.0.0.1:<port>/` 并导航到目标页面；无路由时如实说明“页面已生成但需先配菜单路由才能通过 URL 访问”，不要谎称已看到业务页面。
