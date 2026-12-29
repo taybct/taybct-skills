@@ -14,6 +14,7 @@ This repository contains the following self-maintained skills:
 - skills/license-compliance — 开源许可证与版权合规审计、修复技能
 - skills/java-doc-checker — JavaDoc 生成检查与修复技能（分支规约、诊断与验证）
 - skills/spring-boot-maven-archetype — Spring Boot Maven Archetype 工程脚手架技能
+- skills/spring-taybct-code-maker — spring-taybct 业务代码生成与运行演示组合技能（MyBatisX 基础 CRUD、业务定制、精准重启服务与浏览器预览闭环）
 - skills/spring-taybct-init — spring-taybct 项目初始化与本地开发环境引导技能（环境安装、cloud/single 选择、init/run/verify 与前端接入）
 - skills/spring-taybct-MybatisX-maker — spring-taybct MyBatisX 代码生成技能（模板规则固化、阿里规范排版、自动检查与 AI 复核）
 - skills/spring-taybct-packaging-tool — Spring Boot / TayBct 项目打包与交付技能（Gradle 优先、产物交付、Docker/包仓库推送、部署方案文档）
