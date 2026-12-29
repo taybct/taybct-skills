@@ -15,7 +15,7 @@ taybct 的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能
 | [spring-taybct-code-maker](./skills/spring-taybct-code-maker/SKILL.md) | spring-taybct 组合代码生成与运行演示闭环（衔接 spring-taybct-init）：支持文字、Word(.doc/.docx)、图片原型/流程图、Excel、PDF（含扫描件）多格式业务需求解析与视觉识读，梳理字段与编号业务规则；模块落点遵循“默认 business/run 放通用小需求、大需求按文档标题或语义细分大类”，优先复用已有业务模块，cloud 以 `module-business` 为模板新建独立业务微服务模块（自动分配端口、挂载构建，每模块检查网关路由配置与 knife4j OpenAPI 聚合配置），single 在 `module-system` 同级的 `modules` 目录下新建非启动 jar 子模块并检查 `application-taybct.yml` 的 `taybct.serve` 请求前缀配置（自动同步 Controller 映射），前端 `modulePath`、接口权限 `url_perm` 前缀与重启范围（网关改动时含网关重启）随模块精准联动；生成前后端业务代码的同时生成正式建表 SQL 代码落盘项目 `sql/business/` 并自动读取后端数据库配置（dynamic primary、ENC(...) SM4 自动解密）建业务表、插测试数据；同步配置菜单（`sys_menu`）与接口访问权限（`sys_permission` 的 `url_perm`/`btn_perm` + `sys_role_permission` 角色授权 + Redis 权限缓存刷新）；后续需求变更支持增量同步改表结构（加列/改名保数据/改精度长度/授权删列前备份）与刷写存量数据、upsert 测试数据、同步接口权限并输出迁移与回滚 SQL，再基于自动备份 diff 合并业务代码 → 编译验证 → cloud 保 4 基础服务精准重启本次涉及模块（single 重启唯一后端）+ 重启前端 → 浏览器预览 | 在 taybct 项目里按需求或需求文档（Word/图片/Excel/PDF）生成前后端功能与表代码并跑起来 / 大需求按业务大类拆分或新建业务模块 / 按后端配置生成业务表和测试数据 / 配置菜单和接口访问权限 / 后续需求变更同步修改表结构和数据并更新业务代码 / 接着 spring-taybct-init 初始化的项目做业务功能 | `skills/spring-taybct-code-maker/` |
 | [spring-taybct-init](./skills/spring-taybct-init/SKILL.md) | spring-taybct 项目初始化与本地启动闭环：按需安装 Docker、JDK 21、Python、Git、Maven、Node；选择 cloud（微服务）/ single（单体）、源码来源（Gitee 克隆保留更新源 / Maven archetype 生成）与框架版本（默认最新，可选历史版本如 3.5.5）；接入本地前端文件夹；执行 init → run → verify | 初始化 taybct 项目 / 本地启动 cloud 或 single / 从零安装 Docker 与 Java 环境 / 用 archetype 生成 taybct 项目 / 用指定版本初始化 / 启动前端并跑通 verify | `skills/spring-taybct-init/` |
 | [spring-taybct-MybatisX-maker](./skills/spring-taybct-MybatisX-maker/SKILL.md) | 按项目内 MyBatisX 模板（Controller-Service-Mapper-MP3，已固化 12 条规则）从数据库表生成整套后端 CRUD 代码（domain、controller、service 接口/实现、mapper 接口/XML、Add/Update/QueryDTO、QueryBody、POI 导入/导出，共 12 个文件）；自动执行阿里巴巴 Java 规范排版与 12 条规则检查，再由 AI 按复核清单逐项复核、修复并完成编译验证 | 用 MyBatisX 生成代码 / 按模板生成 CRUD / 生成 t_xxx 的 domain、controller、service、mapper、DTO / 生成后按阿里规范排版并检查 / 指定表重建后端代码 | `skills/spring-taybct-MybatisX-maker/` |
-| [spring-taybct-packaging-tool](./skills/spring-taybct-packaging-tool/SKILL.md) | Spring Boot / TayBct 项目打包与交付：询问项目路径，双构建默认 Gradle、复用已有打包配置或按分支规约补齐；询问源码包与 resources 排除项；交付可执行 jar 清单；按手动/Docker/自定义包仓库/自定义方式交付，并始终生成完整部署方案文档（环境、中间件、启动脚本、注意事项） | 打包项目 / 打 jar 包 / 构建产物 / 排除 resources 文件 / 打源码包 / 发送到 Docker 或自定义包仓库 / 生成部署文档 | `skills/spring-taybct-packaging-tool/` |
+| [spring-taybct-packaging-tool](./skills/spring-taybct-packaging-tool/SKILL.md) | Spring Boot / TayBct 项目打包与交付：询问项目路径，双构建默认 Gradle、复用已有打包配置或按分支规约补齐；询问是否将源码打进可执行 jar 与 resources 排除项、是否打包前端（选是再按 `config.json` 等配置选择打包配置，前端 dist+zip 与 jar 一起交付）；手动部署时再询问是否交付 `*-sources.jar`；按手动/Docker/自定义包仓库/自定义方式交付，并始终生成完整部署方案文档（环境、中间件、启动脚本、前端部署方案与注意事项） | 打包项目 / 打 jar 包 / 打包前端 / config.json 打包配置 / 前端 dist / 构建产物 / 排除 resources 文件 / 手动部署 / 发送到 Docker 或自定义包仓库 / 生成部署文档 | `skills/spring-taybct-packaging-tool/` |
 | [spring-taybct-release](./skills/spring-taybct-release/SKILL.md) | taybct 框架版本发布（tools → cloud / single）：先问发布模式——仅本地测试（版本同步、本地安装、archetype 与示例验证，不推远端/不上 Central/不写日志）或正式发线上（Maven 中央仓库上传与校验、archetype 发布、tag 与多平台 Release、博客发布日志）；分支收口后必过开源协议与 JavaDoc 两道门禁（复用 license-compliance / java-doc-checker），线上发布收尾清理分支规约临时分支并切回 dev / cloud / single | 发版 / 本地发布 / 本地测试 / 升版本号 / 发布到 Maven 中央仓库 / 打 tag 与写 Release 发布日志 / 更新博客发布日志 | `skills/spring-taybct-release/` |
 | [spring-taybct-upgrader](./skills/spring-taybct-upgrader/SKILL.md) | 升级已有的 spring-taybct cloud / single 项目到新版框架：覆盖 git 克隆与 Maven archetype 两种来源，提供「git 上游 tag 合并」「双版本 archetype 同坐标三方合并」「生成新版干净项目迁移」三条路线；补齐 `taybct.py upgrade` 管不到的模板工程文件演进与跨线半自动升级；SQL 与 Nacos 变更先出差异清单、确认后执行；全程新建分支隔离并完成 init/run/verify 验证闭环 | 升级 taybct 项目 / cloud/single 升到新版本 / taybct 框架版本更新 / archetype 生成的项目升级框架 / 合并 spring-taybct 新版模板 | `skills/spring-taybct-upgrader/` |
 
@@ -119,10 +119,12 @@ taybct-skills/
     │   ├── scripts/
     │   │   ├── inspect_project.py      # 只读探测构建工具/配置/资源/文档/Git 基线
     │   │   ├── build_package.py        # Gradle 优先打包、配置检查与产物收集
-    │   │   └── generate_deploy_doc.py  # 生成完整部署方案 Markdown
+    │   │   ├── build_frontend.py       # 前端 config.json/env/script 配置探测、构建与 dist+zip 收集
+    │   │   └── generate_deploy_doc.py  # 生成完整部署方案 Markdown（含前端部署章节）
     │   └── references/
     │       ├── build-config.md         # Maven/Gradle 打包配置补齐模板
-    │       ├── deploy-guide.md         # 环境/中间件/启动脚本/参数/注意事项
+    │       ├── frontend-packaging.md   # 前端 config.json/.env/脚本打包配置与产物定位细则
+    │       ├── deploy-guide.md         # 环境/中间件/启动脚本/前端部署/注意事项
     │       └── docker-and-registry.md  # Docker 与自定义包仓库交付细则
     ├── spring-taybct-release/
     │   ├── SKILL.md                # 技能入口（红线、阶段总览）

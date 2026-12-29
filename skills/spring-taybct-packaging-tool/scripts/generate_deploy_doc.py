@@ -64,11 +64,139 @@ def jdk_hint(inspect: dict) -> str:
     return "21（Spring TayBct 3.5.x 推荐；3.2.x 用 17，2.7.x 用 8）"
 
 
+def build_frontend_section(fe_report: dict, fe_art: dict, is_cloud: bool) -> list[str]:
+    info = fe_report.get("inspect", {})
+    chosen = fe_report.get("selected_config") or {}
+    cfg_file = next(
+        (o.get("file", "") for o in info.get("options", [])
+         if o.get("kind") == chosen.get("kind") and o.get("id") == chosen.get("id")),
+        "",
+    )
+    base_api = fe_art.get("base_api") or ""
+    api_prefix = fe_art.get("api_prefix") or "/api"
+    if not api_prefix.startswith("/"):
+        api_prefix = "/" + api_prefix
+    proxy_loc = api_prefix if api_prefix.endswith("/") else api_prefix + "/"
+    public_path = fe_art.get("public_path") or "/"
+    pm = info.get("package_manager", "pnpm")
+    node_ver = info.get("node_version") or "见 engines.node"
+    eng_node = info.get("engines", {}).get("node", "")
+    lines = [
+        "## 10. 前端部署方案与注意事项",
+        "",
+        "### 10.1 本次前端产物与构建信息",
+        "",
+        "| 项 | 值 |",
+        "|---|---|",
+        f"| 前端产物压缩包 | `{fe_art['zip_path']}` |",
+        f"| 前端解压目录 | `{fe_art['delivered_dir']}` |",
+        f"| 包内文件数 / 压缩包大小 | {fe_art.get('file_count', '-')} 个 / {fe_art.get('size_bytes', 0) / 1024 / 1024:.2f} MB |",
+        f"| 使用的打包配置 | `{chosen.get('kind', '-')}`：`{chosen.get('id', '-')}`（来源 `{cfg_file or '-'}`） |",
+        f"| 构建命令 | `{' '.join(fe_report.get('build_command') or [])}` |",
+        f"| 构建时环境 | Node `{node_ver}` / `{pm}`（项目要求 Node `{eng_node or '未声明'}`） |",
+        f"| 打包路径 publicPath / 接口前缀 | `{public_path}` / `{api_prefix}`（`VITE_APP_BASE_API`=`{base_api or '未单独设置'}`） |",
+        "",
+        "### 10.2 前端运行环境要求",
+        "",
+        "- **运行服务器无需安装 Node.js**：交付的是纯静态 HTML/CSS/JS 产物，只需 **Nginx**（推荐，1.24+）或由后端 Spring Boot 静态资源目录直接托管。",
+        f"- Node.js（`{eng_node or '满足前端 engines.node'}`）与包管理器 `{pm}` **仅在前端重新构建的机器上需要**。",
+        "- 防火墙/安全组放行前端站点端口（如 80/443）与后端网关端口（默认 9102，若走同域反代则后端端口可不对外暴露）。",
+        "",
+        "### 10.3 部署方式一：Nginx 独立托管（推荐）",
+        "",
+        "1. 上传前端 zip 到服务器并解压（示例目标 `/data/taybct/frontend/`）：",
+        "",
+        "```bash",
+        "mkdir -p /data/taybct/frontend",
+        "# 上传 zip 后解压；本压缩包根目录直接包含 index.html，无需多套一层目录",
+        "unzip -o <前端压缩包名>.zip -d /data/taybct/frontend/",
+        "ls -l /data/taybct/frontend/index.html   # 确认存在",
+        "```",
+        "",
+        "2. Nginx 配置示例（保存为 `/etc/nginx/conf.d/taybct-web.conf`，Windows 为 `conf/conf.d/` 或直接在 `nginx.conf` 的 `http` 块内）：",
+        "",
+        "```nginx",
+        "server {",
+        "    listen 80;",
+        "    server_name <服务器IP或域名>;",
+        "    root /data/taybct/frontend;",
+        "    index index.html;",
+        "    gzip on;",
+        "    gzip_types text/plain text/css application/json application/javascript image/svg+xml;",
+        "",
+        "    # 入口与运行时配置禁止缓存，避免发版后仍加载旧入口",
+        "    location = /index.html {",
+        "        add_header Cache-Control \"no-cache, no-store, must-revalidate\";",
+        "    }",
+        "    location = /config.json {",
+        "        add_header Cache-Control \"no-cache\";",
+        "    }",
+        "    location = /platform-config.json {",
+        "        add_header Cache-Control \"no-cache\";",
+        "    }",
+        "",
+        "    # 带 hash 的静态资源长缓存",
+        "    location ~* \\.(js|css|png|jpg|jpeg|gif|svg|ico|woff|woff2|ttf)$ {",
+        "        expires 7d;",
+        "        add_header Cache-Control \"public\";",
+        "    }",
+        "",
+        "    # 后端接口反向代理（避免浏览器跨域；按实际接口前缀与后端网关地址调整）",
+        f"    location {proxy_loc} {{",
+        "        proxy_pass http://127.0.0.1:9102;",
+        "        proxy_set_header Host $host;",
+        "        proxy_set_header X-Real-IP $remote_addr;",
+        "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+        "        proxy_set_header X-Forwarded-Proto $scheme;",
+        "        proxy_read_timeout 300s;",
+        "    }",
+        "",
+        "    # history 路由刷新不 404（hash 模式同样无害）",
+        "    location / {",
+        "        try_files $uri $uri/ /index.html;",
+        "    }",
+        "}",
+        "```",
+        "",
+        "> 接口前缀说明：上面 `proxy_pass http://127.0.0.1:9102;` 不带末尾 `/`，会把 `" + proxy_loc + "` 前缀原样转发给后端；若后端接口路径本身不带该前缀，改为 `proxy_pass http://127.0.0.1:9102/;`（带末尾 `/`）去掉前缀。",
+        "",
+        "3. 校验并重载 Nginx：",
+        "",
+        "```bash",
+        "nginx -t && nginx -s reload    # Windows: nginx.exe -t && nginx.exe -s reload",
+        "curl -I http://127.0.0.1/index.html",
+        "```",
+        "",
+        "### 10.4 部署方式二：由后端服务托管（/pureadmin/ 入口）",
+        "",
+        "Spring TayBct 官方默认页面入口为 `http://<后端地址>:9102/pureadmin/index.html`。若希望前后端同端口交付：",
+        "",
+        f"- **打包路径要求**：前端构建时的 publicPath（`VITE_BASE_PATH` / `VITE_PUBLIC_PATH`）必须为 `/pureadmin/`（本次产物探测值为 `{public_path}`，不一致时需在前端 `.env.production` 或 config.json 中调整后重新打包，先新建分支再改）。",
+        "- **外置静态目录方式（无需重打 jar）**：把前端产物内容放到服务器的 `/data/taybct/frontend-static/pureadmin/` 目录下（即 `pureadmin/index.html`），后端启动参数追加：",
+        "  `--spring.web.resources.static-locations=classpath:/META-INF/resources/,classpath:/resources/,classpath:/static/,classpath:/public/,file:/data/taybct/frontend-static/`",
+        "- **打进 jar 方式**：把 dist 目录内容放到后端启动模块 `src/main/resources/static/pureadmin/` 下（先新建分支），重新执行后端打包并重启 jar。",
+        "",
+        "### 10.5 前端注意事项与回滚",
+        "",
+        f"1. **接口地址**：本次构建 `VITE_APP_BASE_API` = `{base_api or '未设置（走相对路径/代理）'}`。若它是写死的绝对地址（如 `http://旧IP:9102`），部署到新环境后浏览器会直接请求该地址导致跨域或连不通；推荐改为相对路径让 Nginx 同域反代，修改后重新构建。",
+        "2. **跨域 CORS**：直连后端绝对地址时需后端允许前端域名跨域；使用上面的 Nginx `proxy_pass` 同域反代可避免跨域。",
+        "3. **刷新 404**：history 路由模式必须配置 `try_files $uri $uri/ /index.html;`，否则二级页面刷新报 404。",
+        f"4. **访问子路径**：publicPath 为 `{public_path}`，请通过对应路径访问（如根路径 `http://IP/` 或 `http://IP/pureadmin/index.html`），路径不一致会导致 js/css 加载 404。",
+        "5. **发版防缓存与旧文件残留**：发新版时先备份并清空旧前端目录再解压新包，避免旧 hash 文件越积越多；浏览器强刷 `Ctrl + F5` 验证。若构建产物含版本探测文件（如 `version.json`），确认其未被强缓存。",
+        "6. **运行时配置外置**：若压缩包根目录含 `config.json` 或 `platform-config.json`（位于 `public/` 下的配置会被原样拷入产物），部署后可直接在服务器编辑修改标题、接口或主题参数而无需重新打包，保存后强刷浏览器生效（不要把密钥类敏感信息写进前端静态配置，任何人都可在浏览器查看）。",
+        "7. **HTTPS 混合内容**：站点启用 HTTPS 后，页面内请求的接口也必须是 HTTPS（通过 Nginx 反代转发到内网 HTTP 后端即可）。",
+        f"8. **回滚**：保留上一版 `{fe_art['name']}-dist.zip` 或旧目录备份；回滚时用旧包重新解压覆盖 `/data/taybct/frontend/` 并 `nginx -s reload`（或重启后端）即可。",
+        "",
+    ]
+    return lines
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo", required=True)
     ap.add_argument("--inspect")
     ap.add_argument("--artifacts")
+    ap.add_argument("--frontend-artifacts", default="", help="前端打包报告 JSON 路径（build_frontend.py 的 --json-out）")
     ap.add_argument("--mode", choices=["manual", "docker", "registry", "custom"], default="manual")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
@@ -80,6 +208,8 @@ def main() -> int:
 
     inspect = load_json(args.inspect)
     artifacts = load_json(args.artifacts)
+    fe_report = load_json(args.frontend_artifacts)
+    fe_art = fe_report.get("artifact") if fe_report.get("status") == "ok" and fe_report.get("artifact") else None
     docs = inspect.get("docs", {})
     build = inspect.get("build", {})
     resources = inspect.get("resources", {})
@@ -141,6 +271,9 @@ def main() -> int:
     if sources:
         lines.append("源码包：" + "、".join(f"`{a.get('name')}`" for a in sources))
         lines.append("")
+    if fe_art:
+        lines.append(f"- 前端产物（一并交付）：`{fe_art['zip_path']}`（解压目录 `{fe_art['delivered_dir']}`，{fe_art.get('file_count', '-')} 个文件），部署见第 10 节。")
+        lines.append("")
     lines += [
         "## 2. 运行环境",
         "",
@@ -150,6 +283,10 @@ def main() -> int:
         "| 构建工具 | Maven 3.9.x 或 Gradle（以项目 wrapper 为准，仅构建阶段需要） |",
         "| 磁盘 | 按 jar 数量与日志/上传文件量预留，建议独立数据盘 |",
         "| 客户端 | Windows 服务器建议安装 Git（Git Bash 提供 `tail`，便于查日志与后续接 Jenkins） |",
+    ]
+    if fe_art:
+        lines.append("| Web 服务器（前端） | **Nginx**（独立托管前端静态文件，推荐）或由 Spring Boot 静态目录托管；服务器运行前端无需 Node.js |")
+    lines += [
         "",
         "## 3. 中间件与环境依赖",
         "",
@@ -312,8 +449,14 @@ def main() -> int:
     else:
         lines += ["**自定义方式**：按用户说明执行；涉及项目文件修改先新建本地分支，涉及凭据不落盘、不回显。", ""]
 
+    if fe_art:
+        lines += build_frontend_section(fe_report, fe_art, is_cloud)
+        sec_docs, sec_notes = "11", "12"
+    else:
+        sec_docs, sec_notes = "10", "11"
+
     lines += [
-        "## 10. 项目内已有说明文档与要点",
+        f"## {sec_docs}. 项目内已有说明文档与要点",
         "",
     ]
     if docs.get("readmes") or docs.get("docs"):
@@ -335,7 +478,7 @@ def main() -> int:
         lines.append("")
 
     lines += [
-        "## 11. 注意事项与回滚",
+        f"## {sec_notes}. 注意事项与回滚",
         "",
         "1. Linux 无图形界面，务必记录部署时间、版本号、jar 路径、启动参数、PID 与端口。",
         "2. 启动前确认数据库、Redis、Nacos（Cloud）等中间件就绪；核对 Nacos 命名空间/分组与账号密码。",

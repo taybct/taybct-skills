@@ -203,3 +203,16 @@ Nacos > 启动参数 > application.yml > @Value(${key=value})
 5. 回滚：保留上一版本 jar（`app-<version>.jar`），停止当前进程后以旧 jar 与同一份 `config/` 重启。
 6. 端口冲突先 `netstat -lnp | grep <PORT>` 定位再处理；容器部署确认 `-p` 宿主端口与 `JAR_PORT` 一致。
 7. 镜像与 jar 标签使用版本号（如 `3.5.0`），避免全部使用 `latest` 导致无法回滚。
+
+## 9. 前端部署方案与注意事项（打包前端时必含）
+
+打包前端后，`generate_deploy_doc.py --frontend-artifacts <json>` 会在文档第 10 节自动生成以下内容（后续章节自动顺延为 11、12），核对项目实际信息后交付：
+
+1. **前端运行环境**：交付物为纯静态文件，运行服务器无需 Node.js；推荐 Nginx 1.24+ 或由 Spring Boot 静态目录托管（Node 与 pnpm 仅构建机需要）。
+2. **方式一：Nginx 独立托管（推荐）**：
+   - 解压 `<name>-dist.zip`（zip 根目录直接含 `index.html`）到 `/data/taybct/frontend/`。
+   - `nginx.conf` 必含：`root /data/taybct/frontend;`、`location / { try_files $uri $uri/ /index.html; }`（history 路由防刷新 404）、`/api/` 反向代理到后端网关（默认 `http://127.0.0.1:9102`，按 `VITE_API_BASE_URL` 与网关前缀核对 `proxy_pass` 末尾是否带 `/`）、`index.html` 与运行时 `config.json` 禁缓存、带 hash 的 js/css/图片长缓存。
+3. **方式二：后端服务托管（官方入口 `/pureadmin/index.html`）**：
+   - 前端 publicPath（`VITE_BASE_PATH` / `VITE_PUBLIC_PATH`）须为 `/pureadmin/`，否则 js/css 404。
+   - 外置方式：dist 内容放到 `/data/taybct/frontend-static/pureadmin/`，后端启动追加 `--spring.web.resources.static-locations=...,file:/data/taybct/frontend-static/`；或放后端模块 `src/main/resources/static/pureadmin/` 重打 jar（先建分支）。
+4. **注意事项**：构建时写死的 `VITE_APP_BASE_API` 绝对地址导致的跨域/地址不符（推荐相对路径 + Nginx 同域反代）、CORS、history 刷新 404、访问子路径与 publicPath 一致、发版清旧目录防缓存（强刷 Ctrl+F5）、`public/config.json` / `platform-config.json` 运行时外置修改（勿放密钥，浏览器可见）、HTTPS 页面不能请求 HTTP 接口（混合内容）、保留旧 zip 以便回滚。
