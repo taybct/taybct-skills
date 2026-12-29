@@ -13,6 +13,7 @@ taybct 的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能
 | [license-compliance](./skills/license-compliance/SKILL.md) | 开源许可证与版权合规审计、修复（LICENSE / NOTICE / 源码文件头 / 复制代码归属 / THIRD-PARTY / 打包产物许可） | 检查或修复项目的 LICENSE、版权声明、Apache 2.0 规范、NOTICE、THIRD-PARTY 清单、版权链接与开发者邮箱统一（口语里说的“版本问题”也算） | `skills/license-compliance/` |
 | [spring-boot-maven-archetype](./skills/spring-boot-maven-archetype/SKILL.md) | 通过 Maven Archetype 脚手架创建可运行的 Spring Boot 工程 | 新建 Spring Boot 项目 / 生成工程骨架 / `mvn archetype:generate` / 指定 groupId、包名、Java 与 Spring Boot 版本 | `skills/spring-boot-maven-archetype/` |
 | [spring-taybct-init](./skills/spring-taybct-init/SKILL.md) | spring-taybct 项目初始化与本地启动闭环：按需安装 Docker、JDK 21、Python、Git、Maven、Node；选择 cloud（微服务）/ single（单体）、源码来源（Gitee 克隆保留更新源 / Maven archetype 生成）与框架版本（默认最新，可选历史版本如 3.5.5）；接入本地前端文件夹；执行 init → run → verify | 初始化 taybct 项目 / 本地启动 cloud 或 single / 从零安装 Docker 与 Java 环境 / 用 archetype 生成 taybct 项目 / 用指定版本初始化 / 启动前端并跑通 verify | `skills/spring-taybct-init/` |
+| [spring-taybct-MybatisX-maker](./skills/spring-taybct-MybatisX-maker/SKILL.md) | 按项目内 MyBatisX 模板（Controller-Service-Mapper-MP3，已固化 12 条规则）从数据库表生成整套后端 CRUD 代码（domain、controller、service 接口/实现、mapper 接口/XML、Add/Update/QueryDTO、QueryBody、POI 导入/导出，共 12 个文件）；自动执行阿里巴巴 Java 规范排版与 12 条规则检查，再由 AI 按复核清单逐项复核、修复并完成编译验证 | 用 MyBatisX 生成代码 / 按模板生成 CRUD / 生成 t_xxx 的 domain、controller、service、mapper、DTO / 生成后按阿里规范排版并检查 / 指定表重建后端代码 | `skills/spring-taybct-MybatisX-maker/` |
 | [spring-taybct-packaging-tool](./skills/spring-taybct-packaging-tool/SKILL.md) | Spring Boot / TayBct 项目打包与交付：询问项目路径，双构建默认 Gradle、复用已有打包配置或按分支规约补齐；询问源码包与 resources 排除项；交付可执行 jar 清单；按手动/Docker/自定义包仓库/自定义方式交付，并始终生成完整部署方案文档（环境、中间件、启动脚本、注意事项） | 打包项目 / 打 jar 包 / 构建产物 / 排除 resources 文件 / 打源码包 / 发送到 Docker 或自定义包仓库 / 生成部署文档 | `skills/spring-taybct-packaging-tool/` |
 | [spring-taybct-release](./skills/spring-taybct-release/SKILL.md) | taybct 框架版本发布（tools → cloud / single）：先问发布模式——仅本地测试（版本同步、本地安装、archetype 与示例验证，不推远端/不上 Central/不写日志）或正式发线上（Maven 中央仓库上传与校验、archetype 发布、tag 与多平台 Release、博客发布日志）；分支收口后必过开源协议与 JavaDoc 两道门禁（复用 license-compliance / java-doc-checker），线上发布收尾清理分支规约临时分支并切回 dev / cloud / single | 发版 / 本地发布 / 本地测试 / 升版本号 / 发布到 Maven 中央仓库 / 打 tag 与写 Release 发布日志 / 更新博客发布日志 | `skills/spring-taybct-release/` |
 | [spring-taybct-upgrader](./skills/spring-taybct-upgrader/SKILL.md) | 升级已有的 spring-taybct cloud / single 项目到新版框架：覆盖 git 克隆与 Maven archetype 两种来源，提供「git 上游 tag 合并」「双版本 archetype 同坐标三方合并」「生成新版干净项目迁移」三条路线；补齐 `taybct.py upgrade` 管不到的模板工程文件演进与跨线半自动升级；SQL 与 Nacos 变更先出差异清单、确认后执行；全程新建分支隔离并完成 init/run/verify 验证闭环 | 升级 taybct 项目 / cloud/single 升到新版本 / taybct 框架版本更新 / archetype 生成的项目升级框架 / 合并 spring-taybct 新版模板 | `skills/spring-taybct-upgrader/` |
@@ -69,6 +70,23 @@ taybct-skills/
     │       ├── environment.md      # Windows/macOS/Linux 环境安装与验证
     │       ├── workflow.md         # 创建、init 顺序、run、前端、verify、升级
     │       └── troubleshooting.md  # 常见问题与排查
+    ├── spring-taybct-MybatisX-maker/
+    │   ├── SKILL.md                # 技能入口（红线、确认参数 → 生成流水线 → AI 复核 → 交付）
+    │   ├── scripts/
+    │   │   ├── run.py              # 总控：模板校验 → 读库 → 渲染 → 排版 → 检查 → 可选编译验证
+    │   │   ├── dump_model.py       # 读取 PG/MySQL 表元数据生成 model.json
+    │   │   ├── emit_model.py       # 由 model.json 生成 FreeMarker 数据类 ModelData.java
+    │   │   ├── java/Render.java    # FreeMarker 按 12 个 ftl 1:1 渲染 12 个文件
+    │   │   ├── format.py           # 阿里规范排版（Javadoc/import/JDT/超长注解折行/XML 缩进）
+    │   │   ├── java/JdtFmt.java    # Eclipse JDT 代码格式化器
+    │   │   ├── check_rules.py      # 12 条规则 + 排版自动检查，输出 check-report.md
+    │   │   ├── check_template.py   # 校验模板是否固化 12 条规则
+    │   │   └── prepare_deps.py     # 下载缓存 FreeMarker 2.3.33 与 JDT 3.33.0 依赖
+    │   └── references/
+    │       ├── rules.md            # 12 条固化规则、继承判定、类型映射、产物路径与模板变量
+    │       ├── ai-review.md        # 生成后 AI 复核清单、WARN/语义问题处理与复查命令
+    │       ├── template-rules.md   # 模板固化要求（check_template 失败时按此修复 ftl）
+    │       └── alibaba-format.md   # 排版流水线、JDT 配置、STYLE 校验项与依赖缓存
     ├── spring-taybct-packaging-tool/
     │   ├── SKILL.md                # 技能入口（红线、阶段 0–6 流程）
     │   ├── scripts/
