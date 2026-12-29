@@ -71,6 +71,7 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/menu_sql.py \
 ```
 
 - `--controller`：强烈建议传阶段 4 改完业务代码后的 Controller 文件，脚本会解析 `@RequestMapping` + 各方法的 `@GetMapping/@PostMapping/@PutMapping/@DeleteMapping`（含自定义业务接口），并读取 `@Operation(summary)` 或 Javadoc 中文作为权限名后缀。若 Controller 不存在或解析不到接口，回退使用内置 16 个标准 CRUD 接口。
+- **前端底座含 `AGENT.md` / `AGENTS.md` 时的对齐规则**：`--component` 不要硬写 `<camel>/index`——`gen_frontend.py` 的 biz 契约模式返回 `menuComponentHints`（如 `purchase-order/index`，相对 `src/views` 且无扩展名），直接传该值；`--route-name` 传页面 `defineOptions` 的 `name`（biz 模式为 `<Cls>List`）。`--btn-prefix` 必须与 `gen_frontend.py --btn-prefix` 一致（两者默认都是 `<camel>`，默认即能让 `sys_permission.btn_perm` 与页面 `v-perm` 精确对应；若 `AGENT.md` 要求其它按钮权限指令，阶段 4 同步修改页面按钮）。
 - 若 `--route-path` 菜单在库里**已存在**：`menu_sql.py` 不会重复插菜单，而是自动复用其 `id` 写入 `sys_permission.menu_id`，并把新权限授权给 `--role-ids`。
 - 已存在的 `sys_permission`（按 `url_perm` + `btn_perm` 判断）不会重复插入；若原记录 `menu_id` 为空会自动补上当前菜单关联（不覆盖人工改过的菜单关联）。
 

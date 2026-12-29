@@ -1,6 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""前端基础增删改查生成：按前端底座渲染 MyBatisX 前端 ftl 模板并修复已知上游模板缺陷。
+"""前端基础增删改查生成：优先遵循前端底座 AGENT.md / AGENTS.md，其次按底座渲染 MyBatisX 前端 ftl 模板。
+
+AGENT.md / AGENTS.md 优先级（默认 --agent-mode auto）：
+- 检测到 AGENT.md 或 AGENTS.md（含大小写变体，可用 --agent-md 显式指定）时：
+  - 若属于 gx-web biz 契约架构（profile=biz-contract，且存在 packages/biz/src）：
+    走 agent_rules + gen_frontend_biz 确定性生成 biz model / api 工厂 / 桶导出 / 端侧薄壳 /
+    GxSearch+GxPaginationTable 页面，不再套用旧 VUE3-TS-Template 的裸 request 与 types 目录。
+  - 若为其它自定义规范（profile=custom）：默认进入 agent-authoring 模式，脚本不写前端文件，
+    只输出完整 AGENT.md 规则全文、引用文档、技能名、接口前缀、按钮权限规则与样板路径，
+    由 AI 严格按 AGENT.md 编写前端代码，避免硬套模板违反底座规范。
+- --agent-mode off：完全忽略 AGENT.md，强制走原 FreeMarker 模板流程。
 
 底座与模板对应：
 - gx-web-monorepo-template -> VUE3-TS-Template（5 个前端文件/表：types、api、selectionExport、edit、index）
@@ -40,6 +50,8 @@ from common import (  # noqa: E402
 )
 from resolve_templates import resolve_frontend_templates  # noqa: E402
 from spec_to_model import build_model  # noqa: E402
+from agent_rules import collect_agent_context  # noqa: E402
+from gen_frontend_biz import generate_biz_contract, parse_controller_for_api  # noqa: E402
 
 
 def find_src_dir(frontend_root: Path, explicit: str = "") -> tuple[Path | None, list[str]]:
@@ -179,6 +191,15 @@ def main() -> int:
     ap.add_argument("--overwrite", action="store_true", help="允许覆盖前端同名文件（须先经用户确认）")
     ap.add_argument("--no-prettier", action="store_true", help="跳过 prettier 格式化")
     ap.add_argument("--maker-skill", default="", help="spring-taybct-MybatisX-maker 技能目录")
+    ap.add_argument("--agent-md", default="", help="显式指定前端底座 AGENT.md / AGENTS.md 路径（默认自动从 src/前端根/git 根查找）")
+    ap.add_argument(
+        "--agent-mode", default="auto", choices=["auto", "biz", "authoring", "off", "template"],
+        help="AGENT.md 处理策略：auto=有规范时 biz 架构自动走契约生成、其它规范交由 AI 按规范编写；biz=强制 biz 契约生成；authoring=只输出规则由 AI 编写；off/template=忽略 AGENT.md 走旧模板",
+    )
+    ap.add_argument("--biz-domain", default="", help="biz 契约包下业务域目录（如 erp、trusted；默认按 modulePath 推导或 business）")
+    ap.add_argument("--btn-prefix", default="", help="页面按钮 v-perm 的 btn_perm 前缀（默认各类 <camel>），必须与 menu_sql.py --btn-prefix 一致")
+    ap.add_argument("--controller", default="", help="后端 Controller.java 路径（biz/authoring 模式下用于对齐 basePath 与自定义接口工厂方法）")
+    ap.add_argument("--ts-check", action="store_true", help="生成后自动运行 AGENT.md/package.json 中的前端类型检查命令并返回结果")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
@@ -206,26 +227,173 @@ def main() -> int:
         }, ensure_ascii=False))
         return 2
 
+    work_dir = Path(args.work_dir).resolve() if args.work_dir else (CACHE_ROOT / "work" / f"frontend-{src_dir.parent.name or 'app'}")
+
+    def load_model_or_fail() -> tuple[dict | None, Path | None, int]:
+        work_dir.mkdir(parents=True, exist_ok=True)
+        if args.model:
+            model = json.loads(Path(args.model).read_text(encoding="utf-8"))
+        elif args.spec:
+            spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+            model = build_model(spec, args.base_package)
+        else:
+            return None, None, 2
+        mj = work_dir / "model.json"
+        mj.write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding="utf-8")
+        return model, mj, 0
+
+    # ===== 优先级 1：前端底座存在 AGENT.md / AGENTS.md（且未被 --agent-mode off 关闭） =====
+    eff_agent_mode = "off"
+    agent_ctx: dict | None = None
+    if args.agent_mode not in ("off", "template"):
+        try:
+            agent_ctx = collect_agent_context(frontend_root, src_dir, args.agent_md)
+        except FileNotFoundError as e:
+            print(json.dumps({"ok": False, "stage": "agent_md", "error": str(e)}, ensure_ascii=False))
+            return 2
+
+        eff_agent_mode = "off"
+        if agent_ctx["found"]:
+            if args.agent_mode in ("biz", "authoring"):
+                eff_agent_mode = args.agent_mode
+            elif args.agent_mode == "auto":
+                eff_agent_mode = "biz" if agent_ctx["profile"] == "biz-contract" else "authoring"
+        elif args.agent_mode == "biz":
+            eff_agent_mode = "biz"
+
+        if eff_agent_mode != "off":
+            print(f"[frontend][AGENT] 检测到 AGENT 规范文件: {', '.join(f['path'] for f in agent_ctx['files']) or '未指定（显式 --agent-mode ' + eff_agent_mode + '）'}")
+            print(f"[frontend][AGENT] profile={agent_ctx['profile']} | 本次执行模式={eff_agent_mode}")
+
+    if eff_agent_mode == "biz":
+        model, model_json, err_rc = load_model_or_fail()
+        if err_rc:
+            print(json.dumps({"ok": False, "stage": "model", "error": "必须传 --model 或 --spec 之一"}, ensure_ascii=False))
+            return 2
+
+        default_domain = "business"
+        mp_slug = (module_path or "").strip("/").split("/")[-1]
+        if mp_slug.startswith("module-") and len(mp_slug) > len("module-"):
+            default_domain = mp_slug[len("module-"):]
+        domain = args.biz_domain.strip() or default_domain
+
+        rc, summary = generate_biz_contract(
+            ctx=agent_ctx if agent_ctx and agent_ctx["found"] else {
+                "monorepoRoot": str(frontend_root),
+                "bizSrcDir": "",
+                "appSrcDir": str(src_dir),
+                "requestImport": "@/plugins/axios",
+                "primaryPath": "",
+                "files": [],
+                "referencedDocs": [],
+                "mentionedOnlyDocs": [],
+                "referencedSkills": [],
+                "checkCommands": [],
+                "hasTemplateOrigin": False,
+            },
+            model=model,
+            module_path=module_path,
+            domain=domain,
+            view_dir_override="",
+            btn_prefix_override=args.btn_prefix,
+            controller_path=args.controller,
+            work_dir=work_dir,
+            overwrite=args.overwrite,
+            dry_run=args.dry_run,
+            no_prettier=args.no_prettier,
+            run_ts_check_flag=args.ts_check,
+            prettier_runner=lambda _mr, sd, files, w: run_prettier(frontend_root, sd, files, w),
+        )
+        summary["modelJson"] = str(model_json)
+        summary["needAiAuthoring"] = False
+        (work_dir / "frontend-result.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("\n========== 前端生成汇总（AGENT.md biz 契约模式） ==========")
+        print(f"src: {src_dir} | modulePath: '{module_path}' | bizDomain: {summary.get('bizDomain')} | 文件数: {summary.get('fileCount')}")
+        for w in summary.get("warnings", []):
+            print(f"  [WARN] {w}")
+        print(json.dumps(summary, ensure_ascii=False))
+        return rc
+
+    if eff_agent_mode == "authoring":
+        model, model_json, err_rc = load_model_or_fail()
+        if err_rc:
+            print(json.dumps({"ok": False, "stage": "model", "error": "authoring 模式下同样建议传 --model 或 --spec 以锁定字段与模块前缀"}, ensure_ascii=False))
+            return 2
+        ctrl_base, ctrl_eps = parse_controller_for_api(args.controller)
+        class_metas = []
+        for t in model.get("tables") or []:
+            cls = t.get("shortClassName") or t.get("className")
+            camel = cls[:1].lower() + cls[1:]
+            class_metas.append({
+                "className": cls,
+                "camel": camel,
+                "remark": t.get("remark"),
+                "defaultBtnPrefix": camel,
+                "suggestedApiUrl": (module_path.rstrip("/") + "/v1/" + camel) if not ctrl_base else (ctrl_base if (not module_path or ctrl_base.startswith(module_path.rstrip("/") + "/")) else module_path.rstrip("/") + ctrl_base),
+            })
+        summary = {
+            "ok": True,
+            "generator": "agent-authoring",
+            "needAiAuthoring": True,
+            "agentMode": args.agent_mode,
+            "profile": agent_ctx["profile"],
+            "srcDir": str(src_dir),
+            "modulePath": module_path,
+            "modelJson": str(model_json),
+            "controllerBasePath": ctrl_base,
+            "controllerEndpoints": [
+                {"httpMethod": m, "subPath": s, "label": l, "action": a} for m, s, l, a in ctrl_eps
+            ],
+            "tables": class_metas,
+            "menuSqlAlignment": {
+                "btnPermConvention": "btn_perm 默认 <btnPrefix>:<action>，动作含 add/edit/del/delBatch/page/list/detail（menu_sql.py STANDARD_CRUD）；页面 v-perm 必须与 menu_sql --btn-prefix 一致",
+                "componentConvention": "--component 传相对 src/views 的无扩展路径（如 views 下为 erp/purchase-order/index.vue 则传 erp/purchase-order/index）",
+            },
+            "files": [],
+            "fileCount": 0,
+            "dryRun": args.dry_run,
+            "warnings": [
+                "检测到前端底座 AGENT.md / AGENTS.md，但其规范不属于内置确定性生成的 biz-contract 范式；为避免违反底座规范，脚本未写入任何前端文件。请 AI 完整阅读 agentRules.files 及其引用文档后，亲手按底座规范编写前端代码，并在写完后运行底座类型检查。"
+            ],
+            "agentRules": {
+                "primaryPath": agent_ctx["primaryPath"],
+                "files": agent_ctx["files"],
+                "referencedDocs": agent_ctx["referencedDocs"],
+                "mentionedOnlyDocs": agent_ctx["mentionedOnlyDocs"],
+                "referencedSkills": agent_ctx["referencedSkills"],
+                "checkCommands": agent_ctx["checkCommands"],
+                "requestImport": agent_ctx["requestImport"],
+                "sampleFiles": agent_ctx["sampleFiles"],
+                "hasTemplateOrigin": agent_ctx["hasTemplateOrigin"],
+            },
+            "authoringInstructions": [
+                "完整阅读 agentRules.files 中的 AGENT.md / AGENTS.md 全文（越靠内层目录的规范越具体），以及 referencedDocs 中存在的引用文档（如 CONTEXT.md、docs/architecture.md）",
+                "若 referencedSkills 非空（例如 gx-conventions），优先调用对应 skill 阅读组件库/工具库用法约定",
+                "严格按 AGENT.md 规定的分层、目录命名、model/api 定义方式、页面组件范式、字典与权限指令编写前端文件（禁止自建与 AGENT.md 冲突的 src/types 裸接口文件）",
+                "接口前缀使用 modulePath（见 tables[].suggestedApiUrl），确保 url_perm 与前端实际请求路径一致；按钮权限 v-perm（或底座指定指令）与 menu_sql.py 的 btn_perm 对齐",
+                "写完后运行 AGENT.md 指定的类型检查/校验命令（见 agentRules.checkCommands）直到本次改动零错误，并在阶段 4 配菜单时按实际页面路径传 --component",
+            ],
+        }
+        ctx_out = work_dir / "frontend-agent-context.json"
+        ctx_out.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("\n========== 前端生成（AGENT.md 主导编写模式，未写入前端文件） ==========")
+        for w in summary["warnings"]:
+            print(f"  [AGENT-AUTHORING] {w}")
+        print(f"上下文 JSON 已写入: {ctx_out}")
+        print(json.dumps(summary, ensure_ascii=False))
+        return 0
+
     kind = "gx" if args.base == "gx-web-monorepo-template" else "pure"
     templates, tpl_src = resolve_frontend_templates(args.base, args.tpl_ref, args.templates)
     print(f"[frontend] 模板目录: {templates}（{tpl_src}）")
 
-    work_dir = Path(args.work_dir).resolve() if args.work_dir else (CACHE_ROOT / "work" / f"frontend-{src_dir.parent.name or 'app'}")
     staging_src = work_dir / "staging" / "src"
     if staging_src.exists():
         shutil.rmtree(staging_src)
     staging_src.mkdir(parents=True, exist_ok=True)
 
-    if args.model:
-        model = json.loads(Path(args.model).read_text(encoding="utf-8"))
-        model_json = work_dir / "model.json"
-        model_json.write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding="utf-8")
-    elif args.spec:
-        spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
-        model = build_model(spec, args.base_package)
-        model_json = work_dir / "model.json"
-        model_json.write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding="utf-8")
-    else:
+    model, model_json, err_rc = load_model_or_fail()
+    if err_rc:
         print(json.dumps({"ok": False, "stage": "model", "error": "必须传 --model 或 --spec 之一"}, ensure_ascii=False))
         return 2
 

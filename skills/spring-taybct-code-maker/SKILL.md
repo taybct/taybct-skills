@@ -1,6 +1,6 @@
 ---
 name: spring-taybct-code-maker
-description: spring-taybct 项目的组合代码生成与运行演示闭环技能（衔接 spring-taybct-init 之后使用）：AI 根据用户提供的文字描述、Word(.doc/.docx)、图片原型/流程图/表结构截图、Excel(.xls/.xlsx/.csv)、PDF（含扫描件）等多格式业务需求，先解析文档与视觉识读图片梳理字段和业务规则，在生成前后端业务代码的同时生成正式数据库建表 SQL 代码并落盘到后端项目 sql/business/ 目录，自动读取后端配置文件中的数据库连接（支持 dynamic-datasource 多数据源 primary 选择与 ENC(...) SM4 密文自动解密）执行建表并插入业务测试数据；再按官方 MyBatisX ftl 模板（Controller-Service-Mapper-MP3 后端 CRUD；前端按底座选 VUE3-TS-Template 或 vue-pure-admin-template）生成基础增删改查并以之为风格基准编写业务代码。生成业务代码后同步配置菜单与接口访问权限（sys_menu 菜单与动态路由 + sys_permission 接口 url_perm/按钮 btn_perm + sys_role_permission 角色授权，支持扫描 Controller 自动收集自定义接口、自动刷新 Redis 权限缓存）。支持后续需求变更闭环：对比新旧需求与数据库真实结构，安全增量同步修改表结构（加列、renamedFrom 改名保数据、改长度/精度/必填回填，确认后删列/缩容）与存量业务数据/测试数据并同步接口权限，输出带时间戳的迁移与回滚 SQL，再基于自动备份 diff 合并更新前后端代码、编译重启与浏览器回归。随后重启前后端服务并打开/刷新浏览器预览。模块落点遵循“默认模块放通用小需求、大需求按业务大类拆分”：cloud 默认通用/小型业务放 module-business、single 放 run 启动模块（用户指定模块始终优先）；遇到含多个独立业务大类的大需求文档，AI 按文档标题/目录结构或内容语义细分大类，先盘点并优先复用语义匹配的已有业务模块，没有匹配模块时以项目内 module-business 为模板新建独立 cloud 微服务模块（自动分配不冲突端口、挂载 Maven/Gradle 构建）或在 single 的 modules 模块目录下与 module-system 同级新建非启动 jar 业务子模块（目录命名跟随兄弟 module-system、mica-auto 装配 + AutoConfiguration.imports 兜底 + @MapperScan 覆盖校验）。每生成/定位一个模块都执行配套配置检查：cloud 检查网关模块的路由配置（spring.cloud.gateway.*.routes，沿用已有真实 Path 外部前缀，缺失补齐 StripPrefix=1 路由）与 OpenAPI 配置（knife4j.gateway.discover.service-config 补齐 order/group-name/context-path 并移出 excluded-services，另只读检查 Nacos gateway.yml 覆盖风险）；single 检查 run/src/main/resources/application-taybct.yml 中 taybct.serve.*.context-path 请求前缀配置（已有保留原值，缺失补建，gen_backend.py 自动把该外部前缀同步进 Controller 类级 @RequestMapping）。并把对应大类的代码、前端 modulePath、sys_permission url_perm 前缀和重启范围（网关配置有变更时带 --restart-gateway 重启网关）精准联动到各自模块。cloud 重启时确保 gateway、auth、system（module-system）、websocket（admin-websocket）4 个必要服务在线，只精准重启本次涉及的业务模块、保留其它未参与的业务模块。当用户说“在 taybct 项目里生成业务代码/功能并跑起来”“根据需求文档/Word/PDF/Excel/原型图生成前后端代码和数据库表”“大需求按业务大类拆分模块/新建业务模块”“按后端配置生成业务表和测试数据”“配置菜单和接口访问权限”“需求变了同步改表结构和数据”“给已有功能加字段/改字段并同步代码”“生成增删改查页面并演示”“用 spring-taybct-code-maker”“/spring-taybct-code-maker”“接着 spring-taybct-init 初始化好的项目做功能”时使用。不适用于全新项目初始化（先用 spring-taybct-init）或单独的纯后端 MyBatisX 规则排版流水线（用 spring-taybct-MybatisX-maker）。
+description: spring-taybct 项目的组合代码生成与运行演示闭环技能（衔接 spring-taybct-init 之后使用）：AI 根据用户提供的文字描述、Word(.doc/.docx)、图片原型/流程图/表结构截图、Excel(.xls/.xlsx/.csv)、PDF（含扫描件）等多格式业务需求，先解析文档与视觉识读图片梳理字段和业务规则，在生成前后端业务代码的同时生成正式数据库建表 SQL 代码并落盘到后端项目 sql/business/ 目录，自动读取后端配置文件中的数据库连接（支持 dynamic-datasource 多数据源 primary 选择与 ENC(...) SM4 密文自动解密）执行建表并插入业务测试数据；再按官方 MyBatisX ftl 模板（Controller-Service-Mapper-MP3 后端 CRUD；前端优先遵循前端底座 AGENT.md/AGENTS.md 规范生成代码，底座未提供 AGENT.md/AGENTS.md 时按底座选 VUE3-TS-Template 或 vue-pure-admin-template）生成基础增删改查并以之为风格基准编写业务代码。生成业务代码后同步配置菜单与接口访问权限（sys_menu 菜单与动态路由 + sys_permission 接口 url_perm/按钮 btn_perm + sys_role_permission 角色授权，支持扫描 Controller 自动收集自定义接口、自动刷新 Redis 权限缓存）。支持后续需求变更闭环：对比新旧需求与数据库真实结构，安全增量同步修改表结构（加列、renamedFrom 改名保数据、改长度/精度/必填回填，确认后删列/缩容）与存量业务数据/测试数据并同步接口权限，输出带时间戳的迁移与回滚 SQL，再基于自动备份 diff 合并更新前后端代码、编译重启与浏览器回归。随后重启前后端服务并打开/刷新浏览器预览。模块落点遵循“默认模块放通用小需求、大需求按业务大类拆分”：cloud 默认通用/小型业务放 module-business、single 放 run 启动模块（用户指定模块始终优先）；遇到含多个独立业务大类的大需求文档，AI 按文档标题/目录结构或内容语义细分大类，先盘点并优先复用语义匹配的已有业务模块，没有匹配模块时以项目内 module-business 为模板新建独立 cloud 微服务模块（自动分配不冲突端口、挂载 Maven/Gradle 构建）或在 single 的 modules 模块目录下与 module-system 同级新建非启动 jar 业务子模块（目录命名跟随兄弟 module-system、mica-auto 装配 + AutoConfiguration.imports 兜底 + @MapperScan 覆盖校验）。每生成/定位一个模块都执行配套配置检查：cloud 检查网关模块的路由配置（spring.cloud.gateway.*.routes，沿用已有真实 Path 外部前缀，缺失补齐 StripPrefix=1 路由）与 OpenAPI 配置（knife4j.gateway.discover.service-config 补齐 order/group-name/context-path 并移出 excluded-services，另只读检查 Nacos gateway.yml 覆盖风险）；single 检查 run/src/main/resources/application-taybct.yml 中 taybct.serve.*.context-path 请求前缀配置（已有保留原值，缺失补建，gen_backend.py 自动把该外部前缀同步进 Controller 类级 @RequestMapping）。并把对应大类的代码、前端 modulePath、sys_permission url_perm 前缀和重启范围（网关配置有变更时带 --restart-gateway 重启网关）精准联动到各自模块。cloud 重启时确保 gateway、auth、system（module-system）、websocket（admin-websocket）4 个必要服务在线，只精准重启本次涉及的业务模块、保留其它未参与的业务模块。当用户说“在 taybct 项目里生成业务代码/功能并跑起来”“根据需求文档/Word/PDF/Excel/原型图生成前后端代码和数据库表”“大需求按业务大类拆分模块/新建业务模块”“按后端配置生成业务表和测试数据”“配置菜单和接口访问权限”“需求变了同步改表结构和数据”“给已有功能加字段/改字段并同步代码”“生成增删改查页面并演示”“用 spring-taybct-code-maker”“/spring-taybct-code-maker”“接着 spring-taybct-init 初始化好的项目做功能”时使用。不适用于全新项目初始化（先用 spring-taybct-init）或单独的纯后端 MyBatisX 规则排版流水线（用 spring-taybct-MybatisX-maker）。
 agent_created: true
 ---
 
@@ -28,9 +28,10 @@ Windows Git Bash 下执行带 URL 路径参数（如 `--module-path /xxx`、`--r
 1. **先问后做，只问缺失项**：
    - 不知道**后端代码位置**时必须先问用户；同时确认项目底座是 `cloud` 还是 `single`（若路径已能明确推断架构，如含 `spring-taybct-modules` 且无 `run/pom.xml`，或 `spec/framework-spec.json` 已声明 scaffold，不必重复追问用户已明确给出的信息，但要在动手前向用户说明判定结果）。
    - 不知道**前端代码位置**时必须先问用户（纯后端需求除外）；随后询问**前端底座**，选项：
-     - `gx-web-monorepo-template`（**默认选中，放在第一位**，标注“默认”）→ 使用 `VUE3-TS-Template`
-     - `vue-pure-admin`（第二项）→ 使用 `vue-pure-admin-template`
+     - `gx-web-monorepo-template`（**默认选中，放在第一位**，标注“默认”）→ 无 `AGENT.md`/`AGENTS.md` 时使用 `VUE3-TS-Template`
+     - `vue-pure-admin`（第二项）→ 无 `AGENT.md`/`AGENTS.md` 时使用 `vue-pure-admin-template`
      用户已在对话中明确指定底座时直接采用，不再重复询问。用户不需要前端时确认“仅后端”。
+   - **前端底座 `AGENT.md` / `AGENTS.md` 优先（不可违反）**：只要前端底座仓库存在 `AGENT.md` 或 `AGENTS.md`（也兼容 `agent.md` 等大小写变体，查找范围覆盖 git 根、monorepo 根、`--frontend-root`、`--src-dir` 上级目录），其目录分层、model/api 组织、页面组件范式、字典/权限/请求约定与类型检查要求**一律优先于默认 FreeMarker 前端模板和默认文件落点**。`gen_frontend.py` 默认 `--agent-mode auto` 已自动落实：`biz-contract` 架构确定性生成 `biz` model/api 工厂 + 桶导出 + 端侧薄壳 + `GxSearch`/`GxPaginationTable` 页面；其它自定义规范不硬套模板，返回 `needAiAuthoring: true` 和完整 `agentRules` 由 AI 亲手按规范编写（详见阶段 3 与 `references/templates-and-paths.md` 第 7 节）。严禁明知有 `AGENT.md` 还用旧模板把文件塞进 `src/types` 或裸写 `request` api 导致违反底座规范。
 2. **模块落点与按大类拆分规则（用户指定优先，大需求不堆进 business）**：
    - **用户明确指定优先**：用户明确提出“放到 xxx 模块 / 放到 business / 放到 run”，或显式给了目标模块路径时，按用户指定落点（后端 `--module` + 同步给前端 `--module-path` 与权限 `--url-prefix`，cloud 重启传对应 `--module-dirs`）。
    - **默认模块定位（未指定时）**：cloud 的 `module-business`（`spring-taybct-modules/*-module-business`）与 single 的启动模块 `run` **只放通用或单一主题的小型业务**（通常 1～4 张强关联表的主从业务，如单独“图书管理”）。single 放 `run` 时 `basePackage` 必须在 `RunApplication` 包或子包内（脚本强制检查组件扫描）。
@@ -229,6 +230,49 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_backend.py \
 
 ## 阶段 3：生成前端基础增删改查（用户未要求纯后端时）
 
+### 第 0 步（必做）：检查前端底座 `AGENT.md` / `AGENTS.md`
+
+只要前端底座存在 `AGENT.md` 或 `AGENTS.md`，就**必须按该文件生成前端代码**，不要先下载/套用旧 FreeMarker 模板。
+`gen_frontend.py` 默认 `--agent-mode auto` 会自动从 `--src-dir` 向上到 `--frontend-root`、git 根收集全部 `AGENT.md` / `AGENTS.md`（越内层越具体），无需手工预读也能先跑一次拿到结构化结果；AI 随后必须 `Read` 输出的 `agentRules.primaryPath` 全文与 `agentRules.referencedDocs` 核对定制。
+
+统一命令（两种底座都一样；拆分时逐组循环）：
+
+```bash
+MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
+  --frontend-root <前端项目根或 monorepo 根> --base <gx-web-monorepo-template|vue-pure-admin> \
+  --model <阶段2的modelJson> --scaffold <cloud|single> \
+  --module-path "<g.modulePath>" --src-dir "<monorepo中具体应用src目录，可唯一推断时省略>" \
+  --work-dir "<工作目录或 g.workDir>/frontend" \
+  [--biz-domain "<业务域目录，拆分时传 g.moduleKey>"] [--btn-prefix "<camel>"] \
+  [--controller "<Controller.java 路径，用于对齐 basePath 和自定义接口>"] [--ts-check]
+```
+
+参数要点（AGENT 模式与模板模式通用）：
+
+- `--module-path`：cloud 默认 `/module-business`，single 默认 `""`。**按大类拆分时必须显式传该组 `g.modulePath`**（cloud 新模块 `/module-<g.moduleKey>`，single 非 `run` 子模块为 `/module-<g.moduleKey>` 或 `taybct.serve` 前缀，`run` 组才传 `""`）。不同组必须传各自 `--work-dir`。
+- `--biz-domain`：仅 `biz-contract` 模式使用，决定 `packages/biz/src/{model,api}/<domain>/` 业务域目录；默认从 `modulePath` 最后一段去掉 `module-` 推导（推不出为 `business`）。多模块拆分时建议显式传 `g.moduleKey`，避免不同大类挤进同一域目录。
+- `--btn-prefix`：页面按钮权限前缀，默认各类 `<camel>`（如 `purchaseOrder:add`），**必须与阶段 4 `menu_sql.py --btn-prefix` 一致**（两者默认值一致，显式改任意一边时另一边也要传同样值）。
+- `--controller`：传入后会解析类级 `@RequestMapping` 与非标准 CRUD 接口（如 `@PostMapping("audit")`），在 biz api 工厂中生成对应的 `audit` 等方法，并保证 `URL` 与模块外部前缀一致。
+
+`gen_frontend.py` 在 `auto` 下的三种分支与 AI 后续动作：
+
+1. **有 `AGENT.md`/`AGENTS.md` 且识别为 `biz-contract` 架构**（如新版 `gx-web-monorepo-template`：存在 `packages/biz/src` 且规范要求 `@gx-web/biz` model 契约 + api 工厂 + 模型驱动页面）：
+   - 返回 `generator: "agent-biz-contract"`、`needAiAuthoring: false`。脚本**不跑旧模板**，直接生成：
+     - `packages/biz/src/model/<domain>/<kebab>.ts`：`Entity`（`@ClassName`/`@FieldName`，不继承已遗弃的 `BaseEntity`）、`SearchModel`、`TableModel`、`FormModel`；
+     - `packages/biz/src/api/<domain>/<kebab>.ts`：`create<Cls>Api(request)` 工厂（分页为 `POST ${URL}/page`，query 传 `pageNum/pageSize/pageOrder`，body 传 `{<camel>QueryDTO: query}`，与后端 `SqlPageParams + XxxQueryBody` 对齐）；
+     - 幂等补齐 `model/index.ts`、`model/<domain>/index.ts`、`api/index.ts`、`api/<domain>/index.ts` 桶导出；
+     - `<appSrc>/api/<domain>/<kebab>.ts` 端侧薄壳（`import request` 路径自动沿用底座现有薄壳写法）；
+     - `<appSrc>/views/<kebab>/index.vue` 与 `components/add.vue`（`useStateRef`/`useTablePage`/`useToggle`/`useTemplateRef` + `GxSearch`/`GxPaginationTable`/`GxDialog`/`GxForm`，按钮自带 `v-perm`）。
+   - **AI 必须**：阅读输出 `agentRules` 与引用文档（若有 `referencedSkills` 如 `gx-conventions` 优先调用该 skill），在阶段 4 按原型补齐查询项、字典（底座 `DICT_META`/`Dict` 组件）与自定义业务按钮；建议加 `--ts-check` 或手动执行 `agentRules.checkCommands`（如 `pnpm web:ts-check`）确保**类型检查全绿**。
+   - 菜单组件路径：输出 `menuComponentHints`（如 `purchase-order/index`），阶段 4 `menu_sql.py --component` 直接传它（`--route-name` 传 `<Cls>List`）。
+2. **有 `AGENT.md`/`AGENTS.md` 但不是上述 `biz-contract` 范式**（如 `vue-pure-admin` 自定义底座、或自定义 `AGENT.md`）：
+   - 默认返回 `generator: "agent-authoring"`、`needAiAuthoring: true`、`files: []`，**脚本刻意不写任何前端文件**，避免生成与底座规范冲突的旧模板代码。
+   - **AI 必须**按返回的 `authoringInstructions` 和 `agentRules.files` 完整规范全文亲自编写前端文件（先读 `referencedDocs`、`sampleFiles`，若 `referencedSkills` 非空调用对应 skill；目录与组件风格严格服从 `AGENT.md`），完成后跑 `checkCommands` 校验，并在阶段 4 按真实页面路径传 `--component`。
+   - 如确认仍想用旧模板先铺底再人工改，可显式加 `--agent-mode template`（或 `--agent-mode off` 完全忽略 AGENT.md；仅在用户明确同意旧模板与 AGENT.md 冲突风险时使用）。若底座有 `packages/biz` 但规范未写明关键词，可显式加 `--agent-mode biz` 强制走契约生成。
+3. **未找到 `AGENT.md` / `AGENTS.md`**：走下方原 FreeMarker 模板流程（`generator` 为默认旧模板流程，文件 5～7 个/表）。
+
+### 未找到 AGENT.md / AGENTS.md 时的默认模板（原逻辑不变）
+
 模板对应关系（自动从 Gitee 下载/缓存，无需手工下载）：
 
 - 底座 `gx-web-monorepo-template` → `VUE3-TS-Template`
@@ -236,29 +280,21 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_backend.py \
 - 底座 `vue-pure-admin` → `vue-pure-admin-template`
   `https://gitee.com/taybct/spring-taybct-cloud/tree/main/spring-taybct-common/src/main/resources/MyBatisX/templates/vue-pure-admin-template`
 
-执行：
-
 ```bash
-# gx-web-monorepo-template（默认底座）
 MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
-  --frontend-root <前端项目根或应用包目录> --base gx-web-monorepo-template \
+  --frontend-root <前端项目根或应用包目录> --base <gx-web-monorepo-template|vue-pure-admin> \
   --model <阶段2的modelJson> --scaffold <cloud|single> \
-  [--module-path <网关到业务模块的前缀>] [--src-dir <monorepo中具体src目录>]
-
-# vue-pure-admin
-MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
-  --frontend-root <前端项目根或应用包目录> --base vue-pure-admin \
-  --model <阶段2的modelJson> --scaffold <cloud|single> \
-  [--module-path <网关到业务模块的前缀>]
+  [--module-path <网关到业务模块的前缀>] [--src-dir <monorepo中具体src目录>] [--work-dir <独立工作目录>]
 ```
 
 参数与退出码说明：
 
-- `--module-path`：cloud 默认 `/module-business`，single 默认 `""`（空字符串）。**按大类拆分（方式 0）时，必须对每个分组 `g` 循环调用 `gen_frontend.py`，传 `--model "<g 的 modelJson>" --module-path "<g.modulePath>" --work-dir "<g.workDir>/frontend"`**（`--module-path` 必须显式传 `g.modulePath`：cloud 默认 `/module-erp`，single 非 `run` 子模块默认也是 `/module-<key>` 而非空串，只有 single `run` 组才传 `""`；不同组 `workDir` 隔离报告与备份）。单模块模式若放进了非 business 模块，也要显式传 `--module-path "/<该模块服务名>"`。生成后**必须检查**目标前端 `src/api` 里其它业务模块（如 system）的请求前缀写法：若前端 axios `baseURL` 或代理带 `/api`，或网关自定义了路由前缀（如 `/business`），按实际项目约定调整生成文件里 `api/<camel>/<camel>.ts` 的 `modulePath`（或传对应 `--module-path` 重新生成）。不同大类的表类名若重复会在 `src/views/<camel>`、`src/api/<camel>` 冲突，生成前需在 `spec.json` 中调整表名/类名前缀区分。
+- 生成后**必须检查**目标前端 `src/api` 里其它业务模块（如 system）的请求前缀写法：若前端 axios `baseURL` 或代理带 `/api`，或网关自定义了路由前缀（如 `/business`），按实际项目约定调整生成文件里 `api/<camel>/<camel>.ts` 的 `modulePath`（或传对应 `--module-path` 重新生成）。不同大类的表类名若重复会在 `src/views/<camel>`、`src/api/<camel>` 冲突，生成前需在 `spec.json` 中调整表名/类名前缀区分。
 - 退出码 4：monorepo 存在多个 `src` 候选 → 用 `--src-dir` 指定用户选择的应用包 `src` 目录后重跑。
-- 退出码 3：同名文件冲突 → 经用户确认后加 `--overwrite` 重跑（脚本会自动备份原文件到 `backupDir`，AI 随后用 diff 把原有定制交互/按钮合并回来）。
-- 已自动完成：跳过 Java `domain.ftl`、修复上游模板断行 import / 未插值 `use$` / `permission` 残留名 / hook API 引用路径不一致，并在项目已装依赖时运行本地 `prettier --write` 格式化生成文件。
-- 生成后立即检查输出 `warnings` 列表，并用阅读工具核对生成文件（特别是 `index.vue`、`edit.vue`/`form.vue`、`hook.tsx`、`api.ts`、`types.d.ts`）：确认 `useToggle`/`ElMessage` 等是否需补 import、组件 props/事件名是否与项目实际组件库版本匹配。详细参考 `references/templates-and-paths.md` 第 4 节。
+- 退出码 3：同名文件冲突 → 经用户确认后加 `--overwrite` 重跑（三种模式通用；脚本会自动备份原文件到 `backupDir`，AI 随后用 diff 把原有定制交互/按钮合并回来；`biz` 模式下桶文件 `index.ts` 只做幂等追加导出并一并备份，不会覆盖已有导出）。
+- 默认模板模式已自动完成：跳过 Java `domain.ftl`、修复上游模板断行 import / 未插值 `use$` / `permission` 残留名 / hook API 引用路径不一致，并在项目已装依赖时运行本地 `prettier --write` 格式化生成文件。
+- 生成后立即检查输出 `warnings` 列表，并用阅读工具核对生成文件：确认 `useToggle`/`ElMessage` 等是否需补 import、组件 props/事件名是否与项目实际组件库版本匹配。详细参考 `references/templates-and-paths.md` 第 4、7 节。
+
 
 ## 阶段 4：按用户需求编写业务代码（以生成的 CRUD 为风格基准）
 
@@ -281,7 +317,9 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
           ```bash
           MSYS_NO_PATHCONV=1 python <skill>/scripts/menu_sql.py \
             --name "<菜单中文名>" --route-path "/<业务路由前缀>/<camel>" \
-            --component "<camel>/index" --route-name "<页面defineOptions的name>" \
+            --component "<组件路径：AGENT.md biz 模式传 gen_frontend 返回的 menuComponentHints[i]，默认模板模式传 <camel>/index>" \
+            --route-name "<页面defineOptions的name>" \
+            [--btn-prefix "<与 gen_frontend --btn-prefix 一致的值，默认留空即为 <camel>>"] \
             --icon "ri:menu-line" --scaffold <single|cloud> \
             --url-prefix "<前端实际 modulePath：single 传 ''；cloud 默认模块传 /module-business，拆分模块必须传该组 g.urlPrefix>" \
             --controller "<刚写完业务接口的 Controller.java 绝对路径>" \
@@ -291,6 +329,7 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
           ```
           - `--controller` 会自动提取基础 CRUD 与你在第 2 步新增的自定义接口（如 `@PostMapping("audit/{id}")`），生成 `POST:<url-prefix><controller-base>/<method-path>` 格式的 `url_perm` 与 `<camel>:xxx` 格式的 `btn_perm`（脚本已做前缀防重复：single 子模块 Controller 映射里已带 `/module-erp` 时，传 `--url-prefix /module-erp` 或 `""` 都会得到正确的 `/module-erp/v1/...`）。**务必传 Controller 文件路径**（多模块拆分时传该表所在分组 `g.moduleDir` 下的 Controller，不同表类名的 `<名称>_menu.sql` 自然不同，必要时也可加 `--sql-name <模块key>_<camel>` 区分），否则只用内置 16 个默认 CRUD 接口。
           - 多模块拆分可选按大类建目录菜单：先 `menu_sql.py --menu-type M --no-perms --name "<大类中文名>" --route-path "<g.routePrefix>" --component "" --route-name "<大类Pascal名>" ...` 创建目录菜单并取其 `id`，再给每个子菜单传 `--parent-id <目录id>` 与 `--route-path "<g.routePrefix>/<camel>"`（也可不建目录，直接用平级 `<g.routePrefix>/<camel>`）。
+          - **`--component` 与 `--btn-prefix` 必须与阶段 3 实际生成结果对齐**：AGENT.md `biz` 模式页面在 `views/<kebab>/index.vue`、`defineOptions` 为 `<Cls>List`、按钮默认 `v-perm="['<btnPrefix>:add']"`（`edit`/`del`/`delBatch` 同理），所以 `--component` 传 `menuComponentHints[i]`（如 `purchase-order/index`）、`--route-name` 传 `<Cls>List`、`--btn-prefix` 与阶段 3 相同（默认两者都是 `<camel>`，无需额外传参即一致）；`authoring` 模式传 AI 实际落盘的 `src/views` 相对路径。若 AGENT.md 要求的按钮权限指令不是 `v-perm`，阶段 4 第 2 步按底座规范调整页面指令并确保标识等于 `btn_perm`。
           - `url_perm` 是网关/single 鉴权看到的 `METHOD:路径`（cloud 网关看到的是 `StripPrefix` 之前的 `modulePath + /v1/...`，single 是 `modulePath(空) + /v1/...`），不要写成 StripPrefix 后的内部路径。
        2) **询问用户写库方式**：“由我执行菜单与接口权限 SQL 并刷新权限缓存（写库前经你确认），还是你在后台界面手动添加”。若用户同意 SQL 写库：在上一命令加 `--apply`（自动读后端 `primary` 数据源与 SM4 解密；若菜单已存在会复用原菜单并只幂等补权限）。若用户选界面手动添加，给出菜单参数（组件路径 `<camel>/index`、路由 path/name）和需要添加的接口权限清单（脚本输出的 `meta.permissions`）。
        3) **刷新 Redis 权限缓存（SQL 写库后必做）**：直接 SQL 写库不会自动刷新鉴权缓存 `CacheConstants.Perm.URL`。写库执行时传 `--gateway-url "http://127.0.0.1:<网关或后端端口>" --refresh-token "<有效JWT>"` 自动调用 `POST /system/v1/rolePerm/iniConfig`；未提供 token 时，AI 在已登录的前端浏览器页面用 `fetch('/api/system/v1/rolePerm/iniConfig', {method:'POST', headers:{Authorization:'Bearer '+token}})` 调用（或引导用户在角色管理重新保存一次权限），并让用户重新登录或 Ctrl+F5 拉取新菜单路由。**未完成缓存刷新不得声称接口权限已生效。**
@@ -413,6 +452,7 @@ cloud 重启涉及非默认业务模块时，必须给后端重启加上目标�
 | 生成后接口 404 | ① 后端 Controller 是否在启动类扫描范围内（single 新建非启动 jar 子模块需靠 mica-auto / `AutoConfiguration.imports` 注册且 `RunApplication` `@MapperScan` 覆盖 `<basePackage>.mapper`，用 `module_manager.py ensure` 补齐并确认 `run` 已重编译重启）；② cloud 网关路由前缀是否正确（前端 `modulePath` 与新模块 `spring.application.name=module-<key>` 或网关 `Path=/module-<key>/**` route 匹配，Nacos 服务列表里新服务是否已注册上线）；③ 对应模块服务是否重启生效；④ 权限拦截（菜单权限未授权当前角色） |
 | cloud 前端请求打到了 `module-business` 或新模块接口 403 | `gen_frontend.py` 漏传 `--module-path "<g.modulePath>"` 导致默认成 `/module-business`；或 `menu_sql.py` 漏传 `--url-prefix "<g.urlPrefix>"` 导致 `url_perm` 写成了 `/module-business/...`。按该组 `modulePath`/`urlPrefix` 重跑修正并刷新 Redis 权限缓存 |
 | cloud 网关配置已写入但仍 404 / knife4j 聚合文档无新模块分组 | 路由与 `knife4j.gateway` 配置在网关启动时加载。确认网关 `application.yml` 已含该模块 `Path=<外部前缀>/**` 路由与 `service-config` 分组，然后用 `restart_services.py ... --restart-gateway` 重启网关（`module-splitting` 执行清单 `restartCommandArgs` 已自动带上） |
+| `gen_frontend.py` 返回 `generator: "agent-authoring"`、`files: []` | 不是失败：底座有 `AGENT.md`/`AGENTS.md` 且规范不是内置 `biz-contract` 范式，脚本为避免生成违反底座规范的模板代码刻意未写文件。按输出 `agentRules.files` 全文与 `referencedDocs` 亲手编写前端代码，跑 `checkCommands` 后配菜单即可 |
 | single 非 `run` 子模块接口 404（但 `run` 下接口正常） | `module-system` 同级子模块必须配 `application-taybct.yml` 的 `taybct.serve.<serveKey>.context-path`，且 Controller 类级 `@RequestMapping` 带同一前缀。检查 `modulePath`/`urlPrefix`/`url_perm` 是否统一取 `externalPrefix`（如 `/module-erp`），并确认重启的是含该子模块依赖的 `run` 进程 |
 | 各拆分模块的建表 SQL 或 `model.json` 互相覆盖 | 手动循环时漏传了每组独立的 `--work-dir` 或 `--sql-name`。严格按 `module-execution-plan.json` 每组的 `workDir`、`sqlName`、`specFile` 传参 |
 | 页面打开但左侧没菜单 | 正常：`sys_menu` 未插入菜单/未给当前角色授权（`sys_role_menu`），或前端缓存了旧路由。按阶段 4 配菜单并重新登录/强刷 |
@@ -441,7 +481,8 @@ cloud 重启涉及非默认业务模块时，必须给后端重启加上目标�
 | `scripts/gen_backend.py` | 后端 CRUD 生成主控：`--tables` 读库或 `--spec` 需求规格 → 建表 SQL 落盘项目 + `--apply-ddl` 建表 + `--seed` 测试数据 → FreeMarker 渲染 → 前缀同步（cloud 检查网关路由/OpenAPI 并回填 `modulePath`；single 非 run 子模块自动读/建 `taybct.serve` 前缀并写入 Controller 类级 `@RequestMapping`）→ 阿里排版 → 12 条规则检查（非启动子模块自动写 `AutoConfiguration.imports`）→ 覆盖保护 → 可选编译 |
 | `scripts/spec_to_model.py` | 需求 JSON 表结构 → `model.json` 与幂等建表 DDL（自动补审计字段，支持 decimal `precision/scale`、`indexes` 索引、`renamedFrom`/`defaultValue` 元数据与 `column_ddl_type` 统一类型映射） |
 | `scripts/resolve_templates.py` | 本地/缓存/Gitee 模板解析与下载缓存（支持 `--ref` 指定分支/tag） |
-| `scripts/gen_frontend.py` | 前端 CRUD 生成：按底座选 `VUE3-TS-Template` 或 `vue-pure-admin-template`，跳过 Java domain.ftl，自动修复已知模板缺陷、注入 `modulePath`、Prettier 格式化、覆盖保护（`--overwrite` 自动备份 `backupDir`） |
+| `scripts/gen_frontend.py` | 前端 CRUD 生成：默认优先检测底座 `AGENT.md`/`AGENTS.md`（`--agent-mode auto`：biz 契约架构自动生成契约分层代码，其它自定义规范转 `needAiAuthoring` 输出完整规则由 AI 编写；`off`/`template` 忽略规范文件）；无规范文件时按底座选 `VUE3-TS-Template` 或 `vue-pure-admin-template` 走 FreeMarker，自动修复已知模板缺陷、注入 `modulePath`、Prettier 格式化、`--ts-check` 类型检查、覆盖保护（`--overwrite` 自动备份 `backupDir`） |
+| `scripts/agent_rules.py` / `scripts/gen_frontend_biz.py` | 前端底座 `AGENT.md`/`AGENTS.md` 查找与规则上下文提取（引用文档、关联 skill、类型检查命令、架构档案判定），以及 `biz-contract` 契约代码生成器（biz model/api 工厂/桶导出幂等更新/端侧薄壳/模型驱动页面/Controller 自定义接口对齐） |
 | `scripts/java/RenderFrontend.java` | 前端 ftl 的 FreeMarker 渲染器（依赖 maker 的 FreeMarker jar 缓存与 `ModelData`） |
 | `scripts/restart_services.py` | 精准重启：cloud 保 4 个必要服务只重启本次指定目标模块（`--module-dir` 或 `--module-dirs` 多模块批量构建与精准启停、保留 `run.json` 中其它业务模块进程并精确匹配不误停），可选 `--restart-gateway`（网关路由/OpenAPI 配置变更后重新打包并重启网关）；single 重启 `run`；前端重启唯一 dev 服务并解析实际 URL |
 | `references/module-splitting.md` | 业务模块定位（business 放通用小需求）与大需求按标题/语义归类规范、复用 vs 新建决策、cloud/single 新建模块原理、`module-plan.json` 与逐模块生成/权限/重启命令及演进归属 |

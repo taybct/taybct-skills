@@ -69,7 +69,9 @@ taybct-skills/
     │   │   ├── resolve_templates.py  # 解析/拉取缓存 MyBatisX 后端与前端 ftl 模板目录
     │   │   ├── spec_to_model.py      # 需求 JSON → model.json + 建表 DDL（PG/MySQL/SQLite，含精度与索引）
     │   │   ├── gen_backend.py        # 后端 12 文件 CRUD 生成流水线（建表 SQL 落盘 sql/business/建表/种子/排版/检查/覆盖自动备份/编译）
-    │   │   ├── gen_frontend.py       # 前端基础 CRUD 生成（复用 model.json、修复上游 ftl 缺陷、注入 modulePath、覆盖自动备份）
+    │   │   ├── gen_frontend.py       # 前端基础 CRUD 生成（优先遵循底座 AGENT.md/AGENTS.md；无规范时走 ftl 模板并修复缺陷、注入 modulePath、覆盖自动备份）
+    │   │   ├── agent_rules.py        # 前端底座 AGENT.md/AGENTS.md 查找、引用文档/技能/类型检查命令提取与架构档案识别
+    │   │   ├── gen_frontend_biz.py   # 按 AGENT.md biz 契约架构生成 biz model/api 工厂/桶导出/端侧薄壳/GxSearch+GxPaginationTable 页面
     │   │   ├── restart_services.py   # cloud 保 4 基础服务精准重启本次目标模块（支持多模块及 --restart-gateway）/ single 重启 / 前端重启
     │   │   ├── menu_sql.py           # 生成菜单(sys_menu)+接口权限(sys_permission)+角色授权 SQL 并支持 --apply 写库与刷新 Redis 权限缓存
     │   │   ├── common.py             # 公共工具（进程/端口/包路径/构建探测）

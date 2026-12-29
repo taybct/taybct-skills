@@ -160,12 +160,14 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_backend.py \
 MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
   --frontend-root "<前端项目根或应用包目录>" --base <前端底座> \
   --model "<该组 gen_backend 输出的 modelJson>" --scaffold <cloud|single> \
-  --module-path "<g.modulePath>" --work-dir "<g.workDir>/frontend" --json
+  --module-path "<g.modulePath>" --biz-domain "<g.moduleKey>" \
+  --work-dir "<g.workDir>/frontend" --json
 ```
 
 - cloud 组：`<g.modulePath>` 为 `/module-erp` 这类值；若项目前端 axios `baseURL` 或网关前缀另有约定（参考 `templates-and-paths.md` 第 4 节核对其它 `src/api`），按实际调整。
 - single 组：按 `split` 执行清单给的 `<g.modulePath>` 传参——`run` 组为 `""`（传 `--module-path ""`）；新建或复用的非 `run` 子模块（配置了 `taybct.serve` 前缀）为 `/module-<key>` 或该模块原 `context-path` 前缀（如 `/module-erp`），**必须显式传 `--module-path "<g.modulePath>"`**，因为 `gen_frontend.py` 的 single 默认值是 `""`。
-- 前端 `src/api/<camel>` 与 `src/views/<camel>` 按表类名命名，不同业务域之间只要表类名不重复就不会互相冲突；如两个模块有同名表类，生成前在 `spec` 中调整表名/类名前缀，避免前端文件冲突。
+- **前端底座 `AGENT.md` / `AGENTS.md` 优先（每组同样生效）**：若前端底座有 `AGENT.md`/`AGENTS.md`，上面命令默认 `--agent-mode auto` 会逐组读取规范——`biz-contract` 架构时把各组 model/api 生成到 `packages/biz/src/{model,api}/<g.moduleKey>/`（`--biz-domain` 用 `<g.moduleKey>` 隔离不同大类的契约目录），薄壳写到 `<appSrc>/api/<g.moduleKey>/`，页面写到 `views/<kebab>/`；此时 `menu_sql.py --component` 必须传该组 `gen_frontend` 输出的 `menuComponentHints[i]`（默认路由名 `<Cls>List`），不要硬写 `<camel>/index`。若底座是其它自定义 `AGENT.md` 规范（返回 `needAiAuthoring: true`），AI 须按该组返回的 `agentRules` 亲手为该组编写前端文件，严禁直接照搬旧模板目录。
+- 未启用 AGENT.md 模板模式时：前端 `src/api/<camel>` 与 `src/views/<camel>` 按表类名命名，不同业务域之间只要表类名不重复就不会互相冲突；如两个模块有同名表类，生成前在 `spec` 中调整表名/类名前缀，避免前端文件冲突。
 
 ### 4.5 逐模块编写业务规则并配置菜单与接口权限
 - 阶段 4 写业务代码时，按各组表的归属模块定位后端文件（`g.moduleDir` + `g.basePackage` 包目录），**跨模块共享的常量/工具放在各自模块内或按用户约定，不跨模块乱 import 其它未依赖模块的 ServiceImpl**（若 A 模块需要调 B 模块能力：cloud 优先 Dubbo/Feign API 或经用户确认加依赖，single 同一 Spring 上下文内可直接调用已注册 Service 接口，但需保证 pom/gradle 依赖关系不循环）。
