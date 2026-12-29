@@ -241,10 +241,25 @@ def render_ddl(model: dict, db_type: str = "pg", schema: str = "public") -> str:
                     ctype = "text"
                 else:
                     ctype = f"varchar({min(ln, 16383)})"
+            if db_type == "sqlite":
+                # 与框架内置 _ini/sqlite/taybct.db 类型风格保持一致（时间列用 text(6)，字符串用 text(n)）
+                sqlite_map = {
+                    "BIGINT": "integer(64)", "INTEGER": "integer(32)", "SMALLINT": "integer(16)",
+                    "DECIMAL": "numeric(18,2)", "DOUBLE": "real", "REAL": "real",
+                    "DATE": "text(10)", "TIMESTAMP": "text(6)", "TIME": "text(8)",
+                    "BOOLEAN": "integer(1)", "OTHER": "TEXT", "BINARY": "blob",
+                }
+                if jdbc in sqlite_map:
+                    ctype = sqlite_map[jdbc]
+                else:
+                    ln = int(f.get("columnLength") or 255)
+                    ctype = f"text({ln})" if ln else "text"
             null_sql = "" if (f["nullable"] and not f["pk"]) else " NOT NULL"
             default_sql = " DEFAULT 0" if col == "is_deleted" else ""
             if db_type == "pg":
                 col_defs.append(f'    "{col}" {ctype}{null_sql}{default_sql}')
+            elif db_type == "sqlite":
+                col_defs.append(f'  "{col}" {ctype}{null_sql}{default_sql}')
             else:
                 col_defs.append(f"  `{col}` {ctype}{null_sql}{default_sql} COMMENT '{sql_comment(f['remark'])}'")
             col_comments.append((col, f["remark"]))
@@ -257,6 +272,12 @@ def render_ddl(model: dict, db_type: str = "pg", schema: str = "public") -> str:
             for col, rem in col_comments:
                 lines.append(f'COMMENT ON COLUMN "{schema}"."{tbl}"."{col}" IS \'{sql_comment(rem)}\';')
             lines.append("")
+        elif db_type == "sqlite":
+            pk_sql = ", ".join(f'"{p}"' for p in pks)
+            body = ",\n".join(col_defs) + f",\n  PRIMARY KEY ({pk_sql})\n"
+            lines.append(f"-- 表: {tbl} - {t['remark']}")
+            lines.append(f'CREATE TABLE IF NOT EXISTS "{tbl}" (\n{body});')
+            lines.append("")
         else:
             pk_sql = ", ".join(f"`{p}`" for p in pks)
             body = ",\n".join(col_defs) + f",\n  PRIMARY KEY ({pk_sql})\n"
@@ -267,13 +288,30 @@ def render_ddl(model: dict, db_type: str = "pg", schema: str = "public") -> str:
 
 
 def execute_ddl(model: dict, ddl_sql: str, db_type: str, host: str, port: int,
-                database: str, schema: str, user: str, password: str) -> None:
+                database: str, schema: str, user: str, password: str, sqlite_path: str = "") -> None:
+    if db_type == "sqlite":
+        import sqlite3
+        sp = sqlite_path or database
+        Path(sp).parent.mkdir(parents=True, exist_ok=True)
+        con = sqlite3.connect(sp)
+        try:
+            for stmt in ddl_sql.split(";"):
+                if stmt.strip():
+                    con.execute(stmt)
+            con.commit()
+        finally:
+            con.close()
+        return
     if db_type == "pg":
         import pg8000.native as pg  # type: ignore
         con = pg.Connection(user=user, host=host, port=port, database=database, password=password)
         try:
+            con.run(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
             con.run(f'SET search_path TO "{schema}"')
-            con.run(ddl_sql)
+            for stmt in ddl_sql.split(";"):
+                if stmt.strip():
+                    con.run(stmt)
+            con.commit()
         finally:
             con.close()
     else:
