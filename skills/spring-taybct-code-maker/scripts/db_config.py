@@ -482,6 +482,66 @@ def qident(name: str, db_type: str) -> str:
     return f"`{name}`" if db_type == "mysql" else f'"{name}"'
 
 
+def pg_canonical_type(raw_type: str, length: int = 0, precision: int = 0, scale: int = 0) -> str:
+    t = (raw_type or "").strip().lower()
+    if t in ("int8", "bigint"):
+        return "int8"
+    if t in ("int4", "integer", "int"):
+        return "int4"
+    if t in ("int2", "smallint"):
+        return "int2"
+    if t in ("numeric", "decimal"):
+        return f"numeric({precision or 18},{scale})"
+    if t in ("float8", "double precision"):
+        return "float8"
+    if t in ("float4", "real"):
+        return "float4"
+    if t.startswith("timestamp"):
+        return "timestamp(6)"
+    if t.startswith("time"):
+        return "time"
+    if t == "date":
+        return "date"
+    if t in ("bool", "boolean"):
+        return "bool"
+    if t in ("jsonb", "json"):
+        return "jsonb"
+    if t == "bytea":
+        return "bytea"
+    if t in ("varchar", "character varying"):
+        return f"varchar({length})" if length else "text"
+    if t in ("char", "character", "bpchar"):
+        return f"char({length or 1})"
+    return t
+
+
+def mysql_canonical_type(raw_type: str, length: int = 0, precision: int = 0, scale: int = 0) -> str:
+    t = (raw_type or "").strip().lower()
+    if t == "bigint":
+        return "bigint"
+    if t == "int":
+        return "int"
+    if t == "smallint":
+        return "smallint"
+    if t in ("decimal", "numeric"):
+        return f"decimal({precision or 18},{scale})"
+    if t == "double":
+        return "double"
+    if t == "float":
+        return "float"
+    if t == "datetime":
+        return "datetime"
+    if t in ("json", "longtext") and t == "json":
+        return "json"
+    if t == "varchar":
+        return f"varchar({length})" if length else "text"
+    if t == "char":
+        return f"char({length or 1})"
+    if t == "tinyint" and length in (1, 0):
+        return "tinyint(1)"
+    return t
+
+
 class DbRunner:
     def __init__(self, info: dict):
         self.info = info
@@ -548,7 +608,14 @@ class DbRunner:
     def run_statements(self, sql_script: str):
         stmts = [s.strip() for s in sql_script.split(";") if s.strip() and not all(l.strip().startswith("--") or not l.strip() for l in s.splitlines())]
         for st in stmts:
-            self.execute(st)
+            try:
+                self.execute(st)
+            except Exception as e:  # noqa: BLE001
+                # MySQL 不支持 CREATE INDEX IF NOT EXISTS；已存在的同名索引视为幂等跳过
+                msg = str(e)
+                if "Duplicate key name" in msg or "1061" in msg or ("already exists" in msg.lower() and "index" in st.lower()):
+                    continue
+                raise
 
     def fetch_scalar(self, sql: str, params=None) -> int:
         rows = self._run_pg(sql, params or {}) if self.db_type == "pg" else self.execute(sql, params).fetchall()
@@ -577,6 +644,68 @@ class DbRunner:
         rows = self.execute("SELECT column_name FROM information_schema.columns WHERE table_schema=%s AND table_name=%s",
                             (self.info.get("database"), table)).fetchall()
         return {r[0] for r in rows}
+
+    def table_columns_detail(self, table: str) -> dict[str, dict]:
+        """读取数据库真实列详情：{col: {rawType, length, precision, scale, nullable, default, remark}}。
+
+        供增量迁移对比目标 spec 模型使用。
+        """
+        out: dict[str, dict] = {}
+        if self.db_type == "pg":
+            rows = self._run_pg(
+                "SELECT c.column_name, c.data_type, c.character_maximum_length, c.numeric_precision, "
+                "c.numeric_scale, c.is_nullable, c.column_default, "
+                "COALESCE(pgd.description, '') AS remark "
+                "FROM information_schema.columns c "
+                "JOIN pg_catalog.pg_namespace pn ON pn.nspname = c.table_schema "
+                "JOIN pg_catalog.pg_class pc ON pc.relnamespace = pn.oid AND pc.relname = c.table_name "
+                "LEFT JOIN pg_catalog.pg_description pgd "
+                "  ON pgd.objoid = pc.oid AND pgd.objsubid = c.ordinal_position "
+                "WHERE c.table_schema = :sch AND c.table_name = :t ORDER BY c.ordinal_position",
+                {"sch": self.schema, "t": table},
+            )
+            for name, dtype, clen, nprec, nscale, is_null, cdef, remark in rows:
+                out[str(name)] = {
+                    "rawType": str(dtype), "length": int(clen or 0),
+                    "precision": int(nprec or 0), "scale": int(nscale or 0),
+                    "nullable": str(is_null).upper() != "NO",
+                    "default": cdef, "remark": str(remark or ""),
+                    "canonType": pg_canonical_type(str(dtype), int(clen or 0), int(nprec or 0), int(nscale or 0)),
+                }
+            return out
+        if self.db_type == "sqlite":
+            rows = self.execute(f"PRAGMA table_info({qident(table, 'sqlite')})").fetchall()
+            for r in rows:
+                raw_t = str(r[2] or "TEXT")
+                m = re.match(r"^\s*([A-Za-z ]+)(?:\s*\(\s*(\d+)\s*(?:,\s*(\d+))?\s*\))?\s*$", raw_t)
+                base = (m.group(1) if m else raw_t).strip()
+                ln = int(m.group(2) or 0) if m else 0
+                sc = int(m.group(3) or 0) if m and m.group(3) else 0
+                prec = ln if base.lower() == "numeric" else 0
+                out[str(r[1])] = {
+                    "rawType": raw_t.strip().lower(), "rawTypeFull": raw_t,
+                    "length": 0 if base.lower() == "numeric" else ln,
+                    "precision": prec, "scale": sc,
+                    "nullable": (not bool(r[3])) and (not bool(r[5])),
+                    "default": r[4], "pk": bool(r[5]), "remark": "",
+                    "canonType": re.sub(r"\s+", "", raw_t.lower()),
+                }
+            return out
+        rows = self.execute(
+            "SELECT column_name, data_type, character_maximum_length, numeric_precision, numeric_scale, "
+            "is_nullable, column_default, column_comment FROM information_schema.columns "
+            "WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position",
+            (self.info.get("database"), table),
+        ).fetchall()
+        for name, dtype, clen, nprec, nscale, is_null, cdef, remark in rows:
+            out[str(name)] = {
+                "rawType": str(dtype), "length": int(clen or 0),
+                "precision": int(nprec or 0), "scale": int(nscale or 0),
+                "nullable": str(is_null).upper() != "NO",
+                "default": cdef, "remark": str(remark or ""),
+                "canonType": mysql_canonical_type(str(dtype), int(clen or 0), int(nprec or 0), int(nscale or 0)),
+            }
+        return out
 
     def insert_row(self, table: str, row: dict, jdbc_types: dict[str, str] | None = None):
         cols = list(row.keys())

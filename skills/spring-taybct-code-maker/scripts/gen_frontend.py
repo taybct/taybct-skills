@@ -264,6 +264,17 @@ def main() -> int:
         }, ensure_ascii=False))
         return 3
 
+    backup_dir = None
+    if conflicts and args.overwrite and not args.dry_run:
+        from datetime import datetime
+        backup_dir = work_dir / "backup" / datetime.now().strftime("%Y%m%d%H%M%S")
+        for c in conflicts:
+            rel_c = c.relative_to(src_dir) if c.is_relative_to(src_dir) else Path(c.name)
+            dest = backup_dir / rel_c
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(c, dest)
+        warnings.append(f"--overwrite 前已自动备份 {len(conflicts)} 个原有前端文件到 {backup_dir}，请按需 diff 合并手工业务逻辑")
+
     target_files: list[Path] = []
     if args.dry_run:
         target_files = staged_files
@@ -288,6 +299,7 @@ def main() -> int:
         "files": [str(f) for f in target_files],
         "fileCount": len(target_files),
         "dryRun": args.dry_run,
+        "backupDir": str(backup_dir) if backup_dir else "",
         "prettierApplied": prettier_ok,
         "warnings": warnings,
         "classes": [t["className"] for t in model["tables"]],

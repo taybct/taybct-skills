@@ -93,10 +93,12 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/extract_requirements.py \
 ```
 
 - `type` 支持：`string`/`varchar`、`char`、`text`、`int`/`integer`、`long`/`bigint`、`decimal`/`bigdecimal`、`double`、`float`、`date`、`datetime`/`timestamp`、`time`、`boolean`、`json`/`object`、`bytes`。
+- 金额/单价类 `decimal` 建议显式写 `"precision": 12, "scale": 2`（默认 `18,2`）；表级可加 `"indexes": [{"name": "idx_...", "columns": ["status"], "unique": false}]`。
+- 若是**后续需求变更**改表：字段改名务必写 `"renamedFrom": "旧列名"`（保留存量数据），新增必填字段建议写 `"defaultValue"` 用于存量回填；完整演进流程见 `references/schema-evolution.md`。
 - `nullable` 默认 `true`（文档标必填或原型带 `*` 的字段设 `false`）。
 - 主键默认自动补 `id`（Long 型）；审计字段（`create_user/create_time/update_user/update_time/is_deleted/unique_key`）自动补齐，不要在 `fields` 里重复手写（除非数据库已有表有特殊定义）。
 - 字典/枚举值可写进 `remark`（如 `状态：0草稿 1已上架`），测试数据生成器会自动从 `remark` 提取 `0/1` 等枚举值循环填充，让演示数据状态分布符合业务。
-- 若数据库已有对应表，改用 `--tables t_xxx` 读真实表元数据。
+- 若数据库已有对应表，改用 `--tables t_xxx` 读真实表元数据；若是已有业务表跟随后续需求改字段，用完整 `spec.json` + `migrate_schema.py`（见 `schema-evolution.md`）。
 
 ### 产物 2：`seed.json`（传给 `gen_backend.py --seed-file`）
 

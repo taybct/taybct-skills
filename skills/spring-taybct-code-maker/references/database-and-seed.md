@@ -66,11 +66,14 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/prepare_database.py \
 | 参数 | 作用 |
 |---|---|
 | `--apply-ddl` | 执行 `CREATE TABLE IF NOT EXISTS`（绝不 DROP 或修改已有列） |
+
+> **建表 SQL 正式代码文件落盘**：通过 `gen_backend.py --spec` 生成业务代码时，无论是否连库执行，都会默认把完整建表 SQL（含列/表注释、`numeric(p,s)` 精度与索引 DDL）写入 `<后端项目根>/sql/business/<spec文件名主干>_schema.sql`（可用 `--sql-dir` / `--sql-name` 指定）。这份 SQL 与 Java/Vue 业务代码一起在当前功能分支交付、纳入 Git 版本管理与部署执行；重新生成覆盖前旧 SQL 会备份到缓存 `sql-backup/`。**后续改表/加列/改字段请用 `migrate_schema.py`（见 `schema-evolution.md`）生成增量迁移脚本到 `sql/business/migrations/`，不要直接 DROP 表重建。**
 | `--seed` | 插入测试数据 |
 | `--seed-count N` | 每表目标测试数据条数（默认 10）；`--seed-file` 行数超过 N 时按 `--seed-file` 实际行数全插，不足 N 时自动补齐到 N |
 | `--seed-file` | AI 编写的业务样例 JSON（格式见 `requirement-inputs.md` 产物 2） |
 | `--force-seed` | 表内已有数据仍强制追加（默认非空表跳过，保护真实数据） |
 | `--dry-run` | 不连接数据库，只输出 `schema.sql` 和 `seed-preview.sql` 供检查 |
+| `migrate_schema.py`（增量改表） | 后续需求改列/加列/改名/刷数据请用独立脚本 `scripts/migrate_schema.py`，参数见 `schema-evolution.md` |
 | `--ds` / `--db-type` | 指定数据源节点名 / 强制选指定数据库类型的数据源 |
 | `--no-backend-config` | 禁用配置自动发现，只用命令行连接参数 |
 
@@ -98,4 +101,4 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/prepare_database.py \
   - `connection refused` → 对应数据库服务未启动（Docker 容器未启动）或配置端口与实际不符（用 `--port` 覆盖或检查 `.taybct/ports.json`）。
   - SM4 解密失败 → 当前模块与 `sm4.key` 不匹配，传 `--sm4-key <路径>` 或 `--password` 显式指定。
   - MySQL 缺 `pymysql` → 按提示 `python -m pip install pymysql` 安装后重试。
-  - 表已存在但列结构不同（手工改过表）→ 脚本不会改表结构；若生成代码字段与现有表冲突，向用户说明后按需求改表（单独写 `ALTER TABLE`，先确认）或读库表元数据用 `--tables` 重新对齐。
+  - 表已存在但列结构不同（后续需求改了字段）→ `prepare_database.py` 不会改已有列；请按 `references/schema-evolution.md` 用 `migrate_schema.py` 对比最新 `spec.json` 与库结构，安全增量 `ALTER TABLE`、刷写存量数据并生成迁移/回滚 SQL，随后重生成/合并业务代码。
