@@ -20,7 +20,7 @@
 | 自定义查询/分页/统计 | `ICService` 声明 → `CServiceImpl` 实现 → `CMapper` 接口 + `CMapper.xml` SQL → `CController` 新增接口方法 → 前端 `api.ts` + 列表页查询表单/按钮 |
 | 状态流转 / 业务规则（如上下架、审批、库存扣减） | 写在 `ServiceImpl` 内做参数非空/状态前置校验（用项目统一的业务异常或 `R.fail`，参照同项目 system 模块），Controller 只做参数接收与结果包装 |
 | Excel 导入导出 | 已自带 `CImpDTO`/`CExpVO` 与 `/imp`、`/exp`、`/exportSelectedField` 接口，按需调整 `@Excel` 列名与导入校验 |
-| 权限标识 / 菜单按钮 | 在 `sys_menu` 增加 `menu_type='F'` 的按钮权限记录（同 `menu_sql.py` 方式，需用户确认），Controller 同步权限注解（仅当项目其它 Controller 有同样写法时） |
+| 自定义业务接口 / 按钮权限标识 | Controller 新增接口必须同步在 `sys_permission` 配 `url_perm`（`METHOD:外部路径`）与 `btn_perm`（按钮权限标识，如 `book:audit`），并写 `sys_role_permission` 授权角色（用 `menu_sql.py --controller <最新Controller>` 扫描生成，写库需用户确认并刷新权限缓存；详见 `references/menu-and-permission.md`）。前端按钮如需按标识隐藏，用项目现有权限指令绑定对应 `btn_perm`（不要用 `sys_menu menu_type='F'` 代替）。Controller 权限注解（如 `@PreAuthorize`）仅当项目其它业务 Controller 有同样写法时跟随添加 |
 
 完成后：
 

@@ -1,6 +1,6 @@
 ---
 name: spring-taybct-code-maker
-description: spring-taybct 项目的组合代码生成与运行演示闭环技能（衔接 spring-taybct-init 之后使用）：AI 根据用户提供的文字描述、Word(.doc/.docx)、图片原型/流程图/表结构截图、Excel(.xls/.xlsx/.csv)、PDF（含扫描件）等多格式业务需求，先解析文档与视觉识读图片梳理字段和业务规则，在生成前后端业务代码的同时生成正式数据库建表 SQL 代码并落盘到后端项目 sql/business/ 目录，自动读取后端配置文件中的数据库连接（支持 dynamic-datasource 多数据源 primary 选择与 ENC(...) SM4 密文自动解密）执行建表并插入业务测试数据；再按官方 MyBatisX ftl 模板（Controller-Service-Mapper-MP3 后端 CRUD；前端按底座选 VUE3-TS-Template 或 vue-pure-admin-template）生成基础增删改查并以之为风格基准编写业务代码。支持后续需求变更闭环：对比新旧需求与数据库真实结构，安全增量同步修改表结构（加列、renamedFrom 改名保数据、改长度/精度/必填回填，确认后删列/缩容）与存量业务数据/测试数据，输出带时间戳的迁移与回滚 SQL，再基于自动备份 diff 合并更新前后端代码、编译重启与浏览器回归。随后重启前后端服务并打开/刷新浏览器预览。后端 cloud 默认生成到 module-business（用户指定其它模块则从用户）、single 默认生成到 run 启动模块；cloud 重启时确保 gateway、auth、system（module-system）、websocket（admin-websocket）4 个必要服务在线，只重启 business 业务模块。当用户说“在 taybct 项目里生成业务代码/功能并跑起来”“根据需求文档/Word/PDF/Excel/原型图生成前后端代码和数据库表”“按后端配置生成业务表和测试数据”“需求变了同步改表结构和数据”“给已有功能加字段/改字段并同步代码”“生成增删改查页面并演示”“用 spring-taybct-code-maker”“/spring-taybct-code-maker”“接着 spring-taybct-init 初始化好的项目做功能”时使用。不适用于全新项目初始化（先用 spring-taybct-init）或单独的纯后端 MyBatisX 规则排版流水线（用 spring-taybct-MybatisX-maker）。
+description: spring-taybct 项目的组合代码生成与运行演示闭环技能（衔接 spring-taybct-init 之后使用）：AI 根据用户提供的文字描述、Word(.doc/.docx)、图片原型/流程图/表结构截图、Excel(.xls/.xlsx/.csv)、PDF（含扫描件）等多格式业务需求，先解析文档与视觉识读图片梳理字段和业务规则，在生成前后端业务代码的同时生成正式数据库建表 SQL 代码并落盘到后端项目 sql/business/ 目录，自动读取后端配置文件中的数据库连接（支持 dynamic-datasource 多数据源 primary 选择与 ENC(...) SM4 密文自动解密）执行建表并插入业务测试数据；再按官方 MyBatisX ftl 模板（Controller-Service-Mapper-MP3 后端 CRUD；前端按底座选 VUE3-TS-Template 或 vue-pure-admin-template）生成基础增删改查并以之为风格基准编写业务代码。生成业务代码后同步配置菜单与接口访问权限（sys_menu 菜单与动态路由 + sys_permission 接口 url_perm/按钮 btn_perm + sys_role_permission 角色授权，支持扫描 Controller 自动收集自定义接口、自动刷新 Redis 权限缓存）。支持后续需求变更闭环：对比新旧需求与数据库真实结构，安全增量同步修改表结构（加列、renamedFrom 改名保数据、改长度/精度/必填回填，确认后删列/缩容）与存量业务数据/测试数据并同步接口权限，输出带时间戳的迁移与回滚 SQL，再基于自动备份 diff 合并更新前后端代码、编译重启与浏览器回归。随后重启前后端服务并打开/刷新浏览器预览。后端 cloud 默认生成到 module-business（用户指定其它模块则从用户）、single 默认生成到 run 启动模块；cloud 重启时确保 gateway、auth、system（module-system）、websocket（admin-websocket）4 个必要服务在线，只重启 business 业务模块。当用户说“在 taybct 项目里生成业务代码/功能并跑起来”“根据需求文档/Word/PDF/Excel/原型图生成前后端代码和数据库表”“按后端配置生成业务表和测试数据”“配置菜单和接口访问权限”“需求变了同步改表结构和数据”“给已有功能加字段/改字段并同步代码”“生成增删改查页面并演示”“用 spring-taybct-code-maker”“/spring-taybct-code-maker”“接着 spring-taybct-init 初始化好的项目做功能”时使用。不适用于全新项目初始化（先用 spring-taybct-init）或单独的纯后端 MyBatisX 规则排版流水线（用 spring-taybct-MybatisX-maker）。
 agent_created: true
 ---
 
@@ -8,7 +8,7 @@ agent_created: true
 
 本技能承接 `spring-taybct-init` 初始化并启动的项目，完成一条完整闭环：
 
-**首次生成：确认环境与需求（文字/Word/图片/Excel/PDF）→ 多格式需求解析与视觉识读 →（分支保护）→ 生成数据库建表 SQL 代码落盘项目 `sql/business/` + 自动读后端配置建表插测试数据 + 生成后端基础 CRUD → 生成前端基础 CRUD → 按业务规则清单编写业务代码并编译/检查 → 重启前后端服务 → 打开/刷新浏览器交付预览。**
+**首次生成：确认环境与需求（文字/Word/图片/Excel/PDF）→ 多格式需求解析与视觉识读 →（分支保护）→ 生成数据库建表 SQL 代码落盘项目 `sql/business/` + 自动读后端配置建表插测试数据 + 生成后端基础 CRUD → 生成前端基础 CRUD → 按业务规则清单编写业务代码并编译/检查 → 配置菜单（sys_menu）与接口访问权限（sys_permission + 角色授权 + 刷新权限缓存）→ 重启前后端服务 → 打开/刷新浏览器交付预览。**
 
 **后续需求变更：合并新旧需求更新 spec/seed/规则清单 → 表结构与数据 dry-run 只读预览（给用户核对）→ `migrate_schema.py --apply` 同步改表结构+刷存量数据+upsert 测试数据并落盘迁移/回滚 SQL → 同步后端与前端业务代码（利用自动备份 diff 合并手工逻辑）→ 编译重启 → 回归验证交付。**
 
@@ -40,14 +40,18 @@ Windows Git Bash 下执行带 URL 路径参数（如 `--module-path /xxx`、`--r
    - **生成业务代码必须同时生成数据库表代码**：`--spec` 模式下必须把建表 SQL 作为正式产物写入后端项目 `sql/business/<功能名>_schema.sql`（`gen_backend.py` 自动落盘到 `projectSqlFile`）并纳入当前功能分支，不得只在数据库里建表而不交付 SQL 代码文件；也不得篡改官方初始化脚本 `taybct.sql` 或 `_ini/` 下文件。
    - 首次建表只用 `CREATE TABLE IF NOT EXISTS`（`--apply-ddl`），绝不自动 DROP/TRUNCATE 已有表。
    - **后续需求改表与改数据必须走 `migrate_schema.py` 增量迁移**（详见“后续需求变更”章节与 `references/schema-evolution.md`）：先不加 `--apply` 做 dry-run 只读预览并核对 SQL → 确认后加 `--apply` 执行并自动把迁移 SQL 与回滚 SQL 写入项目 `sql/business/migrations/`。**严禁 DROP 业务表重建或手工清空表重插种子来“改表”**。删列（`--drop-columns`）、缩容/跨类型变更（`--allow-type-change`）必须先征得用户明确同意（脚本会自动先备份整表，SQLite 重建保留旧表为 `<tbl>_old_<时间戳>`）。
-   - 测试数据（`--seed`）默认**非空表跳过不重复插入**；只有用户明确要求重置或追加时才使用 `--force-seed`。后续需求更新测试数据用 `migrate_schema.py --sync-seed`（按业务键 upsert，只处理 `seed.json` 写出的行，不动其它真实业务数据）。`sys_menu` 菜单 SQL 写库仍需用户同意。
+   - 测试数据（`--seed`）默认**非空表跳过不重复插入**；只有用户明确要求重置或追加时才使用 `--force-seed`。后续需求更新测试数据用 `migrate_schema.py --sync-seed`（按业务键 upsert，只处理 `seed.json` 写出的行，不动其它真实业务数据）。
+6. **菜单与接口权限配置（`sys_menu` + `sys_permission`）**：
+   - **生成业务代码后必须同时配置菜单和接口访问权限**：除了 `sys_menu`（及 `sys_role_menu`）菜单与动态路由，还必须生成 `sys_permission`（`url_perm` 格式 `METHOD:外部路径`、`btn_perm` 按钮权限、`menu_id` 关联菜单）以及给角色授权用的 `sys_role_permission` 权限 SQL，并作为 `<名称>_menu.sql` 落盘到后端项目 `sql/business/`（绝不篡改官方 `taybct.sql` / `_ini/`）。按钮权限标识放在 `sys_permission.btn_perm`（前端取角色权限的 `btnPerm`），不要靠往 `sys_menu` 插 `menu_type='F'` 代替。
+   - 菜单与权限表（`sys_menu`/`sys_role_menu`/`sys_permission`/`sys_role_permission`/`sys_permission_group`）的 SQL 默认只生成不执行；**写库（`menu_sql.py --apply`）必须先征得用户同意**。也可由用户选择在后台界面手动配置（界面保存会自动刷新权限缓存）。
+   - **只插 `sys_permission` 不给角色授权、或写库后不刷新 Redis 权限缓存，都会导致非 ROOT 角色接口 403 或权限不生效**（框架 `allow-when-no-match` 默认 `true`：URL 没配规则时放行，一旦配了 `url_perm` 就只放行 `sys_role_permission` 授权角色与默认租户 ROOT）。必须给目标角色（如 `ADMIN` 或用户指定角色）同时写 `sys_role_permission`，并在写库后调用 `POST /system/v1/rolePerm/iniConfig`（或后台保存角色权限）刷新 Redis。
    - 数据库连接默认**自动读取后端配置文件**（含 dynamic-datasource 主数据源 `primary` 和 `ENC(...)` 密文 SM4 自动解密），不默认写死 PG；连接参数必须与后端实际主数据源对齐（否则页面查询报“表不存在”）。密码不写入项目源码文件、不在总结或日志中回显明文（脚本已脱敏）。
-6. **多来源需求完整识读（上传文档/图片时不可跳过）**：
+7. **多来源需求完整识读（上传文档/图片时不可跳过）**：
    - 用户提供 Word/Excel/PDF/图片需求资料时，必须先运行 `extract_requirements.py` 提取，并**用 `Read` 读完全部文本/Markdown、用 `ViewImage` 逐张查看全部 `allImagesForVision` 图片（含扫描 PDF 页图、原型图、流程图、表结构截图）**，严禁只看文件名或部分文字就开始生成代码。
    - 业务规则不能只停留在基础 CRUD：梳理出的规则编号 `R01/R02…` 必须在阶段 4 逐条编码实现并在交付时核对完成状态。
-7. **生成后 AI 复核不可跳过**：ftl 模板生成的是基础骨架，脚本已修复已知断行 import 等缺陷并做 Prettier 格式化，但 AI 仍须阅读生成结果并按需求改好业务代码、确认 import/路由/类型无误、确认编译或类型检查结果；不得把“脚本退出码 0”等同于“演示可用”。
-8. **重启与预览如实报告**：后端重启必须等端口/进程就绪，前端 dev 服务必须确认端口可访问；浏览器打开或刷新后要说明实际访问的 URL、账号与是否需要登录/配菜单。未验证通过不得说“演示已跑通”。
-9. **保持服务运行**：演示完成后保持后端服务与前端 dev 服务运行，交付停止方式；不要擅自停掉中间件（Docker）或用户其它进程。禁止强杀非本项目的 java/node 进程（`restart_services.py` 已限定只处理目标模块与跟踪过的前端进程）。
+8. **生成后 AI 复核不可跳过**：ftl 模板生成的是基础骨架，脚本已修复已知断行 import 等缺陷并做 Prettier 格式化，但 AI 仍须阅读生成结果并按需求改好业务代码、确认 import/路由/类型无误、确认编译或类型检查结果；不得把“脚本退出码 0”等同于“演示可用”。
+9. **重启与预览如实报告**：后端重启必须等端口/进程就绪，前端 dev 服务必须确认端口可访问；浏览器打开或刷新后要说明实际访问的 URL、账号与是否需要登录/配菜单。未验证通过不得说“演示已跑通”。
+10. **保持服务运行**：演示完成后保持后端服务与前端 dev 服务运行，交付停止方式；不要擅自停掉中间件（Docker）或用户其它进程。禁止强杀非本项目的 java/node 进程（`restart_services.py` 已限定只处理目标模块与跟踪过的前端进程）。
 
 ## 阶段 0：需求与路径确认（使用 AskUserQuestion 等提问工具）
 
@@ -225,17 +229,28 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
 3. 验证（小步快跑，改完即验）：
    - 后端编译：`mvn -B -DskipTests -pl <后端模块相对路径> -am compile`（在对应后端根目录执行；或 Gradle 等价命令）。失败则读报错一次性定位修好再编译。
    - 前端类型/构建检查：依赖已装时，在对应前端包目录执行项目的 `typecheck`（或 `pnpm exec vue-tsc --noEmit`）/ lint 检查本次生成文件；把项目其它历史文件报错与本次新增文件报错区分开，本次新增代码引入的报错必须清零。
-4. 菜单与访问路径准备（为了让浏览器能看到页面）：
+4. **菜单与接口访问权限配置（必做闭环：`sys_menu` + `sys_permission` + 角色授权）**：
+   - 详细模型、路径计算与排障规则见 **`references/menu-and-permission.md`**。核心原则：**菜单可见 ≠ 接口有权限**；必须同时生成 `sys_menu`（+`sys_role_menu`）和 `sys_permission`（`url_perm` + `btn_perm` + `menu_id`），并通过 `sys_role_permission` 给角色授权（`--role-ids`，推荐覆盖 `ADMIN` 或用户指定角色）。
    - 检查目标前端是后端动态菜单路由还是本地静态路由（看 `src/router` 与 `src/api` 中菜单来源）：
-     - 动态菜单路由：向用户说明需要新增菜单（组件路径 `<camel>/index`），询问“由我生成菜单 SQL 并执行（执行前经你确认）还是你在界面手动添加”。若用户同意 SQL 方式：
-       ```bash
-       MSYS_NO_PATHCONV=1 python <skill>/scripts/menu_sql.py \
-         --name "<菜单中文名>" --route-path "/<业务路由前缀>/<camel>" \
-         --component "<camel>/index" --route-name "<页面defineOptions的name>" \
-         [--parent-id <父菜单id>] [--role-id <角色id>] --out <临时目录>/menu.sql
-       ```
-       经用户确认后用数据库客户端/pg8000 执行 `<临时目录>/menu.sql`（绝不未经同意直接写库）。
-     - 本地静态路由：按项目路由配置文件的格式在合适模块路由文件中登记（同样保持项目风格，不破坏其它路由）。
+     - **本地静态路由**：按项目路由配置格式在对应模块路由文件中登记路由；**接口权限仍须配 `sys_permission`**（除非用户明确说该项目不做接口权限控制）。
+     - **动态菜单路由（taybct 默认）**：
+       1) **先生成 SQL 代码落盘项目 `sql/business/<camel>_menu.sql` 并审阅**（默认不写库，AI 必须 `Read` 核对 SQL 中的 `url_perm` 路径与授权角色）：
+          ```bash
+          MSYS_NO_PATHCONV=1 python <skill>/scripts/menu_sql.py \
+            --name "<菜单中文名>" --route-path "/<业务路由前缀>/<camel>" \
+            --component "<camel>/index" --route-name "<页面defineOptions的name>" \
+            --icon "ri:menu-line" --scaffold <single|cloud> \
+            --url-prefix "<前端实际 modulePath：single 传 ''；cloud 默认 /module-business，网关另有配置按实际传>" \
+            --controller "<刚写完业务接口的 Controller.java 绝对路径>" \
+            --perm-group "<菜单中文名>" \
+            --role-ids "ADMIN" \
+            --project-root "<后端项目根>" --out "<工作目录>/menu-preview.sql"
+          ```
+          - `--controller` 会自动提取基础 CRUD 与你在第 2 步新增的自定义接口（如 `@PostMapping("audit/{id}")`），生成 `POST:<url-prefix>/v1/<camel>/...` 格式的 `url_perm` 与 `<camel>:xxx` 格式的 `btn_perm`。**务必传 Controller 文件路径**，否则只用内置 16 个默认 CRUD 接口。
+          - `url_perm` 是网关/single 鉴权看到的 `METHOD:路径`（cloud 网关看到的是 `StripPrefix` 之前的 `modulePath + /v1/...`，single 是 `modulePath(空) + /v1/...`），不要写成 StripPrefix 后的内部路径。
+       2) **询问用户写库方式**：“由我执行菜单与接口权限 SQL 并刷新权限缓存（写库前经你确认），还是你在后台界面手动添加”。若用户同意 SQL 写库：在上一命令加 `--apply`（自动读后端 `primary` 数据源与 SM4 解密；若菜单已存在会复用原菜单并只幂等补权限）。若用户选界面手动添加，给出菜单参数（组件路径 `<camel>/index`、路由 path/name）和需要添加的接口权限清单（脚本输出的 `meta.permissions`）。
+       3) **刷新 Redis 权限缓存（SQL 写库后必做）**：直接 SQL 写库不会自动刷新鉴权缓存 `CacheConstants.Perm.URL`。写库执行时传 `--gateway-url "http://127.0.0.1:<网关或后端端口>" --refresh-token "<有效JWT>"` 自动调用 `POST /system/v1/rolePerm/iniConfig`；未提供 token 时，AI 在已登录的前端浏览器页面用 `fetch('/api/system/v1/rolePerm/iniConfig', {method:'POST', headers:{Authorization:'Bearer '+token}})` 调用（或引导用户在角色管理重新保存一次权限），并让用户重新登录或 Ctrl+F5 拉取新菜单路由。**未完成缓存刷新不得声称接口权限已生效。**
+       4) **前端按钮权限（按需）**：若前端按钮需按权限标识控制显示，在按钮上加项目对应的权限指令/组件并绑定生成的 `btn_perm`（如 `book:add`）；基础模板默认不强制加，保持与现有页面风格一致。
 
 ## 后续需求变更：同步修改表结构、数据与业务代码
 
@@ -271,7 +286,8 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
    - `--overwrite` 会自动备份原有文件到返回的 `backupDir`（保留手工逻辑）；`projectSqlFile` 会更新为最新表结构基线 SQL。
    - **AI 必须 `diff` 对照 `backupDir` 中的旧 `ServiceImpl`/`Controller`/`Mapper.xml`/`domain` 等**，把阶段 4 写过的自定义接口、业务校验、状态流转和导入导出定制合并回新文件，再跑一次 Maven/Gradle 编译确保通过。
 6. **同步前端代码**：用最新的 `modelJson` 运行 `gen_frontend.py ... --overwrite`（同样会自动备份到 `backupDir`），AI 用 diff 把原有的自定义查询项、按钮、弹窗交互和权限点合并回新生成的页面/`hook`/`api`/`types`，并补齐原型上新加的字段控件与查询条件；跑类型检查清零本次错误。
-7. **重启与回归验收**：按阶段 5 运行 `restart_services.py`、按阶段 6 刷新/打开浏览器，重点验证**改名/新增字段能正常新增、编辑、查询**，`data-rules` 刷过的历史状态在页面上展示正确，然后按阶段 7 汇报迁移项、影响行数、备份表名与代码合并结果。
+7. **同步接口权限**：后续需求在 Controller 新增了接口（如 `@PostMapping("audit")`）或修改了接口路径时，用合并后的最新 `Controller.java` 重跑阶段 4 的 `menu_sql.py`（带上 `--controller` 与 `--role-ids`；只追加少量接口可用 `--perms-only --no-default-crud --extra-perms ...`），更新项目 `sql/business/<名称>_menu.sql` 并在用户同意后 `--apply` 写库、触发 `iniConfig` 刷新 Redis 权限缓存。
+8. **重启与回归验收**：按阶段 5 运行 `restart_services.py`、按阶段 6 刷新/打开浏览器，重点验证**改名/新增字段能正常新增、编辑、查询**，`data-rules` 刷过的历史状态在页面上展示正确，且新接口对授权角色不报 403，然后按阶段 7 汇报迁移项、影响行数、备份表名、权限同步结果与代码合并结果。
 
 ## 阶段 5：重启前后端服务
 
@@ -328,7 +344,8 @@ cloud 重启非默认业务模块时，给后端重启加上 `--module-dir <该�
 - **后续需求演进变更（如有）**：增量迁移 SQL 与回滚 SQL 路径（`sql/business/migrations/V...`）、新增/改名/修改/删除列清单、存量数据刷写条数与 `data-rules` 结果、测试数据 upsert 更新/插入条数、自动备份表名（`<tbl>_bak_*` / `<tbl>_old_*`）与代码 `backupDir` 合并说明、未执行的受保护风险项及原因。
 - **文件与业务逻辑**：
   - 基础 CRUD 数量（后端每表 12 个文件、前端 gx 每表 5 个 / pure 每表 7 个文件）。
-  - **R 编号业务规则完成对照**（逐条列出 R01… 已完成并落在哪个类/方法；未实现项必须如实说明原因，不得隐瞒）、菜单 SQL 是否已执行。
+  - **R 编号业务规则完成对照**（逐条列出 R01… 已完成并落在哪个类/方法；未实现项必须如实说明原因，不得隐瞒）。
+  - **菜单与接口权限配置结果**：`<名称>_menu.sql` 路径、`sys_menu` 是否已写入/用户界面配置、`sys_permission` 配置的接口权限条数（含自定义接口数）与 `url_perm` 前缀、授权角色（`sys_role_permission` 写给了哪些角色）、Redis 权限缓存 `iniConfig` 刷新是否成功（未刷新须明确提示）。
 - **检查与编译结果**：12 条规则检查 PASS 情况、后端模块编译结果、前端类型检查/Prettier 结果、已知限制或人工待办（如字段业务含义微调）。
 - **服务重启结果**：cloud 业务模块端口与 PID、4 个必要服务（gateway/auth/system/websocket）在线确认；single `run` 状态；前端 dev 端口与 PID。
 - **预览方式**：前端地址（及直达路由 URL）、后端接口路径前缀、登录账号提示（首次登录后建议改密码）；菜单未配好时明确给出添加方法（组件路径 `<camel>/index`）。
@@ -347,7 +364,9 @@ cloud 重启非默认业务模块时，给后端重启加上 `--module-dir <该�
 | 前端多 `src` 候选退出码 4 | 用 `AskUserQuestion` 把 `candidates` 展示给用户选，加 `--src-dir` 重跑 |
 | URL 路径被拦截为盘符路径 | Windows Git Bash 触发了 MSYS 路径转换；在命令前加 `MSYS_NO_PATHCONV=1` 重跑 |
 | 生成后接口 404 | ① 后端 Controller 是否在启动类包扫描范围内；② cloud 网关路由前缀是否正确（前端 `modulePath` 与服务名/网关 route 匹配）；③ 服务是否重启生效；④ 权限拦截（菜单权限未授权当前角色） |
-| 页面打开但左侧没菜单 | 正常：`sys_menu` 未插入菜单/未给当前角色授权，或前端缓存了旧路由。按阶段 4 配菜单并重新登录/强刷 |
+| 页面打开但左侧没菜单 | 正常：`sys_menu` 未插入菜单/未给当前角色授权（`sys_role_menu`），或前端缓存了旧路由。按阶段 4 配菜单并重新登录/强刷 |
+| 页面有菜单但接口报 403（或新增接口 403） | ① `sys_permission` 插了 `url_perm` 但没在 `sys_role_permission` 给当前角色授权（`allow-when-no-match` 默认 true，一旦配了规则未授权非 ROOT 角色就 403）→ 用 `menu_sql.py --apply --role-ids ADMIN...` 补授权；② `url_perm` 路径前缀不对（cloud 应带前端 `modulePath` 网关前缀如 `/module-business`，不是 StripPrefix 后的 `/v1/...`）；③ SQL 写库后未调用 `/system/v1/rolePerm/iniConfig` 刷新 Redis 权限缓存 |
+| 按钮权限标识（btn_perm）在前端不生效 | 检查 `sys_permission.btn_perm` 是否非空、是否通过 `sys_role_permission` 授权给了当前角色、是否刷新了权限缓存并重新登录；确认前端按钮指令用的标识与 `btn_perm` 一致 |
 | cloud 重启 business 失败但 4 个基础服务正常 | 脚本设计上只动 business；读返回日志定位（常见为 Nacos 连接、数据库表未建、Dubbo 端口 28106 冲突）修复后重跑 `restart_services.py` |
 | Word `.doc` / Excel `.xls` 提取失败 | 本机需装 Word/WPS/Excel（COM 转换）或 LibreOffice；若失败提示用户另存为 `.docx`/`.xlsx` 或直接贴文字 |
 | 扫描 PDF 无文字层 | 脚本会自动回退 WinRT 渲染整页 PNG 到 `allImagesForVision`；AI 必须用 `ViewImage` 逐页查看这些图片（或加 `--pdf-mode pages` 强制每页出图） |
@@ -373,7 +392,8 @@ cloud 重启非默认业务模块时，给后端重启加上 `--module-dir <该�
 | `scripts/gen_frontend.py` | 前端 CRUD 生成：按底座选 `VUE3-TS-Template` 或 `vue-pure-admin-template`，跳过 Java domain.ftl，自动修复已知模板缺陷、注入 `modulePath`、Prettier 格式化、覆盖保护（`--overwrite` 自动备份 `backupDir`） |
 | `scripts/java/RenderFrontend.java` | 前端 ftl 的 FreeMarker 渲染器（依赖 maker 的 FreeMarker jar 缓存与 `ModelData`） |
 | `scripts/restart_services.py` | 精准重启：cloud 保 4 个必要服务只重启 business（同步维护 `run.json`）；single 重启 `run`；前端重启唯一 dev 服务并解析实际 URL |
-| `scripts/menu_sql.py` | 生成幂等 `sys_menu`（可选 `sys_role_menu`）菜单 SQL（只生成不自动执行） |
+| `scripts/menu_sql.py` | 生成幂等菜单 + 接口权限 SQL：`sys_menu`/`sys_role_menu` + `sys_permission`（`url_perm`/`btn_perm`/`menu_id`）+ `sys_role_permission`（+可选 `sys_permission_group`）；支持 `--controller` 扫描全部接口（含自定义接口）、写项目 `sql/business/<名称>_menu.sql`、`--apply` 读后端配置写库与调用 `iniConfig` 刷新 Redis（默认只生成 SQL） |
+| `references/menu-and-permission.md` | 框架原生菜单与接口权限模型（`sys_menu`/`sys_permission`/`sys_role_permission`）、`url_perm` 网关/single 路径计算、`allow-when-no-match` 403 陷阱、`iniConfig` 缓存刷新与排障 |
 | `references/templates-and-paths.md` | 模板 URL、后端/前端文件落点表、端口与网关路由、`modulePath` 取值、菜单与预览说明 |
 | `references/business-customization.md` | 按用户需求扩展 CRUD 的后端/前端风格规范、自检表、编译与类型检查命令、Git 分支规约 |
 | `references/requirement-inputs.md` | 多格式需求输入提取与视觉识读规范、spec.json / seed.json / 含 R 编号规则的 requirement-summary.md 模板 |

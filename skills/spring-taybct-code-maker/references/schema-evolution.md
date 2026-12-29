@@ -31,9 +31,11 @@
      > 注意：`--apply-ddl` 对已有表只做 `CREATE TABLE IF NOT EXISTS`（不会改已有列），**列结构变更必须已先由 `migrate_schema.py` 完成**；`--seed` 对非空表默认跳过，因此不会把已有测试数据重复灌一遍。
 6. **同步前端代码与类型**：
    - 用最新 `model.json`（`migrate_schema.py` 输出的 `modelJson` 或后端重生成产出的 `modelJson`）重跑 `gen_frontend.py --overwrite`（同样会自动备份原有前端文件到 `backupDir`），再把备份目录里阶段 4 定制过的查询条件、按钮、交互逻辑用 diff 合并回新生成文件；若原型图新增了查询项/按钮/列，在此一并补齐 `types.d.ts`、`api.ts`、`index.vue`、编辑表单。
-7. **编译验证 → 重启服务 → 接口/页面实测 → 交付对照**：
-   - 后端模块编译通过、前端类型检查通过、按规则重启 `restart_services.py`、浏览器刷新/打开目标页实测列表与新字段正常（无 500/表不存在/字段不存在报错）。
-   - 交付时列出：迁移脚本路径、执行的 DDL/DML 摘要与影响行数、保留未删的多余列、跳过的风险变更（如有）、备份表名、代码合并位置与 R 编号规则对照。
+7. **同步菜单与接口访问权限（若新增/变更了 Controller 接口）**：
+   - 用合并后的最新 `Controller.java` 重跑 `menu_sql.py`（带 `--controller`、`--scaffold`、正确的 `--url-prefix` 与 `--role-ids`），更新项目 `sql/business/<名称>_menu.sql`；只在原菜单上追加个别接口可用 `--perms-only --no-default-crud --extra-perms ...`。经用户同意后 `--apply` 写库并调用 `/system/v1/rolePerm/iniConfig` 刷新 Redis 权限缓存（详见 `references/menu-and-permission.md`）。
+8. **编译验证 → 重启服务 → 接口/页面实测 → 交付对照**：
+   - 后端模块编译通过、前端类型检查通过、按规则重启 `restart_services.py`、浏览器刷新/打开目标页实测列表与新字段正常（无 500/表不存在/字段不存在/未授权 403 报错）。
+   - 交付时列出：迁移脚本路径、执行的 DDL/DML 摘要与影响行数、保留未删的多余列、跳过的风险变更（如有）、备份表名、接口权限同步与角色授权结果、代码合并位置与 R 编号规则对照。
 
 ## 2. `spec.json` 在演进中支持的扩展字段
 
