@@ -12,6 +12,7 @@ taybct 的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能
 | [java-doc-checker](./skills/java-doc-checker/SKILL.md) | JavaDoc 生成检查与修复（注释/注解/HTML/引用/编码/构建配置）：只读检查 → 新建修复分支 → 分支内修复与验证 → 同步远端基线 → 合并回基线分支 | 检查或修复 JavaDoc 生成报错与警告、doclint 报错、@param/@return/@throws 缺失、HTML 标签不闭合、@link/@see 引用失效、注解与文档冲突、中文乱码 | `skills/java-doc-checker/` |
 | [license-compliance](./skills/license-compliance/SKILL.md) | 开源许可证与版权合规审计、修复（LICENSE / NOTICE / 源码文件头 / 复制代码归属 / THIRD-PARTY / 打包产物许可） | 检查或修复项目的 LICENSE、版权声明、Apache 2.0 规范、NOTICE、THIRD-PARTY 清单、版权链接与开发者邮箱统一（口语里说的“版本问题”也算） | `skills/license-compliance/` |
 | [spring-boot-maven-archetype](./skills/spring-boot-maven-archetype/SKILL.md) | 通过 Maven Archetype 脚手架创建可运行的 Spring Boot 工程 | 新建 Spring Boot 项目 / 生成工程骨架 / `mvn archetype:generate` / 指定 groupId、包名、Java 与 Spring Boot 版本 | `skills/spring-boot-maven-archetype/` |
+| [spring-taybct-code-maker](./skills/spring-taybct-code-maker/SKILL.md) | spring-taybct 组合代码生成与运行演示闭环（衔接 spring-taybct-init）：确认后端位置/底座（cloud 默认 module-business、single 默认 run）与前端底座（默认 gx-web-monorepo-template 用 VUE3-TS-Template，或 vue-pure-admin 用 vue-pure-admin-template）→ 生成前后端基础 CRUD 并以之为风格基准编写业务逻辑 → 编译验证 → cloud 保住 gateway/auth/system/websocket 4 个必要服务只重启 business（single 重启唯一后端）+ 重启前端 → 打开/刷新浏览器预览 | 在 taybct 项目里按需求生成前后端功能并跑起来 / 生成增删改查页面并演示 / 接着 spring-taybct-init 初始化的项目做业务功能 | `skills/spring-taybct-code-maker/` |
 | [spring-taybct-init](./skills/spring-taybct-init/SKILL.md) | spring-taybct 项目初始化与本地启动闭环：按需安装 Docker、JDK 21、Python、Git、Maven、Node；选择 cloud（微服务）/ single（单体）、源码来源（Gitee 克隆保留更新源 / Maven archetype 生成）与框架版本（默认最新，可选历史版本如 3.5.5）；接入本地前端文件夹；执行 init → run → verify | 初始化 taybct 项目 / 本地启动 cloud 或 single / 从零安装 Docker 与 Java 环境 / 用 archetype 生成 taybct 项目 / 用指定版本初始化 / 启动前端并跑通 verify | `skills/spring-taybct-init/` |
 | [spring-taybct-MybatisX-maker](./skills/spring-taybct-MybatisX-maker/SKILL.md) | 按项目内 MyBatisX 模板（Controller-Service-Mapper-MP3，已固化 12 条规则）从数据库表生成整套后端 CRUD 代码（domain、controller、service 接口/实现、mapper 接口/XML、Add/Update/QueryDTO、QueryBody、POI 导入/导出，共 12 个文件）；自动执行阿里巴巴 Java 规范排版与 12 条规则检查，再由 AI 按复核清单逐项复核、修复并完成编译验证 | 用 MyBatisX 生成代码 / 按模板生成 CRUD / 生成 t_xxx 的 domain、controller、service、mapper、DTO / 生成后按阿里规范排版并检查 / 指定表重建后端代码 | `skills/spring-taybct-MybatisX-maker/` |
 | [spring-taybct-packaging-tool](./skills/spring-taybct-packaging-tool/SKILL.md) | Spring Boot / TayBct 项目打包与交付：询问项目路径，双构建默认 Gradle、复用已有打包配置或按分支规约补齐；询问源码包与 resources 排除项；交付可执行 jar 清单；按手动/Docker/自定义包仓库/自定义方式交付，并始终生成完整部署方案文档（环境、中间件、启动脚本、注意事项） | 打包项目 / 打 jar 包 / 构建产物 / 排除 resources 文件 / 打源码包 / 发送到 Docker 或自定义包仓库 / 生成部署文档 | `skills/spring-taybct-packaging-tool/` |
@@ -57,6 +58,20 @@ taybct-skills/
     │   └── references/
     │       ├── customizing-archetype.md
     │       └── troubleshooting.md
+    ├── spring-taybct-code-maker/
+    │   ├── SKILL.md                # 技能入口（确认路径与底座 → 分支 → 基础 CRUD → 业务定制 → 重启 → 预览）
+    │   ├── scripts/
+    │   │   ├── resolve_templates.py  # 解析/拉取缓存 MyBatisX 后端与前端 ftl 模板目录
+    │   │   ├── spec_to_model.py      # 需求 JSON → model.json + 幂等建表 DDL（补审计字段）
+    │   │   ├── gen_backend.py        # 后端 12 文件 CRUD 生成流水线（排版/规则检查/冲突保护/编译）
+    │   │   ├── gen_frontend.py       # 前端基础 CRUD 生成（复用 model.json、修复上游 ftl 缺陷、注入 modulePath）
+    │   │   ├── restart_services.py   # cloud 保 4 基础服务只重启 business / single 重启 / 前端重启
+    │   │   ├── menu_sql.py           # 生成菜单与角色授权 SQL（路由路径拦截 MSYS 转换）
+    │   │   ├── common.py             # 公共工具（进程/端口/包路径/构建探测）
+    │   │   └── java/RenderFrontend.java # 前端 FreeMarker 渲染器（跳过 Java domain.ftl）
+    │   └── references/
+    │       ├── templates-and-paths.md   # 模板变量、模块落点、端口与网关路由前缀说明
+    │       └── business-customization.md # 业务扩展编码规范与 Git 分支规约
     ├── spring-taybct-init/
     │   ├── SKILL.md                # 技能入口（选择流程、红线、阶段总览）
     │   ├── scripts/
