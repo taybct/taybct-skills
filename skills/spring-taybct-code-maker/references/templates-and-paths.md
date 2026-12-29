@@ -33,17 +33,18 @@
 | `CQueryDTO.java` / `CQueryBody.java` | `.../dto/query/dto/` / `.../dto/query/body/` |
 | `CImpDTO.java` / `CExpVO.java` | `.../poi/imp/` / `.../poi/exp/` |
 
-默认模块与基础包：
+默认模块与基础包（**仅通用/单一主题小需求默认落这里；大需求按业务大类复用或新建模块见 `references/module-splitting.md`**）：
 
 - **cloud**：`spring-taybct-modules/spring-taybct-module-business`（目录名带模块前缀时自动 glob `*-modules/*-module-business`）。
   - 启动类 `io.github.taybct.module.business.BusinessApplication`，基础包默认 `io.github.taybct.module.business`。
   - `@MapperScan({"io.github.taybct.**.mapper"})`；`spring.application.name = module-business`。
   - 本地开发端口 `8106`（`application-dev.yml` 中 `server.port: 8106`），Dubbo 协议端口 `28106`（多实例并行时注意 Dubbo 端口冲突）。
   - Controller 默认路由：`/v1/<类名小驼峰>`（如 `/v1/book`）。
-- **single**：启动模块 `run/`。
-  - 启动类 `io.github.taybct.single.RunApplication`，基础包默认 `io.github.taybct.single`（或子包）。
-  - `gen_backend.py` 强制检查 `basePackage` 在 `RunApplication` 的 `@SpringBootApplication` 默认扫描包内，否则退出码 2（防止代码生成了但 Controller/Service 不被 Spring 装配）。
-  - 访问端口默认 `9102`（`context-path: /`），Controller 同样走 `/v1/<类名小驼峰>`。
+  - **新建业务模块（如 `module-erp`）**：由 `module_manager.py` 以 `module-business` 为模板克隆，基础包形如 `<父包>.module.erp`，`spring.application.name = module-erp`，端口按模板规律自动分配唯一组，前端 `modulePath` 与权限 `urlPrefix` 均为 `/module-erp`。
+- **single**：默认启动模块 `run/`；按大类拆分时新建**非启动 jar 子模块**（放 `modules/` 或 `<前缀>-modules/` 下，由 `run` 依赖加载，非独立进程）。
+  - `run` 启动类 `io.github.taybct.single.RunApplication`，基础包默认 `io.github.taybct.single`（或子包）。
+  - `run` 直写代码时 `gen_backend.py` 强制检查 `basePackage` 在 `RunApplication` 的 `@SpringBootApplication` 默认扫描包内；非启动 jar 子模块走 `mica-auto` + `AutoConfiguration.imports` 装配（`gen_backend.py` 会自动写入并检查 `RunApplication` 的 `@MapperScan` 覆盖 `<basePackage>.mapper`）。
+  - 所有 single 模块共享访问端口默认 `9102`（`context-path: /`），Controller 同样走 `/v1/<类名小驼峰>`。
 
 ## 3. 前端产物与落盘布局（相对 `src/`）
 
@@ -80,7 +81,8 @@
 3. `vue-pure-admin-template/index.ftl` 残留 `name: "permission"` → 已改为 `name: "<Cls>List"`。
 4. `vue-pure-admin-template/hook.ftl` 导入 `@/api/<camel>` 与落盘 `api/<camel>/<camel>.ts` 不一致 → 已统一为 `@/api/<camel>/<camel>`。
 5. `modulePath`：`api.ftl` 默认是空字符串或 `"/"`，`gen_frontend.py` 统一替换为 `--module-path`：
-   - cloud 默认 `/module-business`（网关 `spring.cloud.gateway.discovery.locator.enabled=true` 且 `lowerCaseServiceId=true`，可按服务名 `module-business` 自动路由并 StripPrefix）。
+   - cloud 默认 `/module-business`（网关通常 `discovery.locator.enabled=true` 且 `lowerCaseServiceId=true` 可按服务名路由，同时项目网关 `application.yml` 也有 `/module-business/**` 显式路由 StripPrefix=1）。
+   - **按大类拆分或指定非 business 模块时，必须传该模块 `spring.application.name` 对应的前缀**（`module_manager.py split` 输出的 `g.modulePath`，如 `/module-erp`），不要依赖默认 `/module-business`。
    - single 默认空字符串（前端请求 `/v1/<camel>/...` 直连/代理到 `9102`）。
    - **注意**：若网关 `application.yml` 或 Nacos 自定义了业务路由前缀（例如 `/business/**`），或前端 axios `baseURL` 已带 `/api`（网关有 `/api/**` RewritePath 转发），要核对现有 `src/api` 其它模块写法，用 `--module-path` 传准确值（例如 `/api/module-business` 或 `/business`），不要盲目依赖默认值。
 
@@ -101,10 +103,10 @@
   | auth | `auth` | 9000 | `*-auth` |
   | system | `module-system` | 8101 | `*-modules/*-module-system` |
   | websocket | `admin-websocket` | 8003 | `*-admin/*-admin-websocket` |
-- 为什么 cloud 重启 business 不能直接用 `python taybct.py run --modules business`：
-  - `taybct.py` 的 `CLOUD_MODULES` 只注册了上述 4 个键，`business` 不在其中，`--modules business` 会报 `未知模块: business`。
+- 为什么 cloud 重启业务模块（含 business 及新建模块）不能直接用 `python taybct.py run --modules business`：
+  - `taybct.py` 的 `CLOUD_MODULES` 只注册了上述 4 个键，`business` 或新建模块 key 不在其中，`--modules business` 会报 `未知模块: business`。
   - 且 `taybct.py run` 启动前会调用 `stop_processes` 停掉 `.taybct/run.json` 里记录的所有进程，然后只启动本次指定模块并覆盖 `run.json`。
-  - 因此必须用本技能 `scripts/restart_services.py`：先构建业务模块 → 补齐缺失的 4 个必要服务 → 只停并重启 business java 进程 → 合并更新 `run.json` → 复核 4 个必要服务端口在线。
+  - 因此必须用本技能 `scripts/restart_services.py`：先构建目标业务模块（支持 `--module-dir` / `--module-dirs` 多目标）→ 补齐缺失的 4 个必要服务 → 只精准停并重启目标模块 java 进程 → 合并更新 `run.json`（保留其它业务模块进程记录）→ 复核 4 个必要服务端口在线。
   - single 只有 `run` 一个后端服务，用 `python taybct.py run` 重启最稳妥（它会正确处理 single 的 tools 解包与 `SINGLE_JVM_FLAGS`）。
 
 ## 6. 菜单、接口权限与浏览器预览

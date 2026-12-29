@@ -70,7 +70,7 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/extract_requirements.py \
 - 同一字段在多份材料中出现冲突（如 Excel 里长度 32，Word 里写 64；或原型图有“库存预警值”字段但 Word 没提）→ 汇总到「待确认项」向用户指出差异并确认，不要静默丢掉一方信息。
 - 能从原型图看出的字段（如搜索栏的“入库日期起止”）应同步补充到后端查询字段/业务查询接口设计中。
 
-梳理后在 `<工作目录>/` 下形成三份产物：
+梳理后在 `<工作目录>/` 下形成三份产物（若命中大需求按大类拆分条件，另加第 4 份 `module-plan.json`，格式见 `references/module-splitting.md`）：
 
 ### 产物 1：`spec.json`（传给 `gen_backend.py --spec`）
 
@@ -94,6 +94,7 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/extract_requirements.py \
 
 - `type` 支持：`string`/`varchar`、`char`、`text`、`int`/`integer`、`long`/`bigint`、`decimal`/`bigdecimal`、`double`、`float`、`date`、`datetime`/`timestamp`、`time`、`boolean`、`json`/`object`、`bytes`。
 - 金额/单价类 `decimal` 建议显式写 `"precision": 12, "scale": 2`（默认 `18,2`）；表级可加 `"indexes": [{"name": "idx_...", "columns": ["status"], "unique": false}]`。
+- **业务大类归属（可选）**：大需求拆分时可在表对象上写 `"module": "erp"`（英文模块短标识，不加 `module-` 前缀；也可写 `"business"` 或 single 的 `"run"` 落默认模块）。`module_manager.py split` 会优先按 `module-plan.json` 的 `tableNames` 显式分组，未显式分配的表再按此 `module` 字段分组，都未写的落入默认模块。
 - 若是**后续需求变更**改表：字段改名务必写 `"renamedFrom": "旧列名"`（保留存量数据），新增必填字段建议写 `"defaultValue"` 用于存量回填；完整演进流程见 `references/schema-evolution.md`。
 - `nullable` 默认 `true`（文档标必填或原型带 `*` 的字段设 `false`）。
 - 主键默认自动补 `id`（Long 型）；审计字段（`create_user/create_time/update_user/update_time/is_deleted/unique_key`）自动补齐，不要在 `fields` 里重复手写（除非数据库已有表有特殊定义）。

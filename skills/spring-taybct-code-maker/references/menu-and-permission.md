@@ -22,6 +22,7 @@ taybct 的“能看到菜单”和“能调用后端接口”是两套数据：
 - 用 `AntPathMatcher` 匹配 **`请求方法 + ":" + requestURI`**（支持 `{id}` 占位段，如 `DELETE:/v1/book/{id}` 可匹配 `DELETE:/v1/book/123`）。
 - **cloud 网关**：Spring Security 的鉴权过滤器链在网关路由 `StripPrefix` **之前**执行，因此网关看到的是 `StripPrefix` 之前的原始路径（浏览器 axios `baseURL=/api` 在本地 vite 代理里会被 rewrite 剥掉 `/api`）：
   - 例：前端 `modulePath = "/module-business"`，Controller 是 `@RequestMapping("/v1/book")` → 网关收到的路径是 `/module-business/v1/book/page` → **`url_perm` 应写 `POST:/module-business/v1/book/page`**（`menu_sql.py --scaffold cloud` 默认 `--url-prefix /module-business`）。
+  - **非默认模块（用户指定模块或按大类新建的 `module-erp` 等）必须显式传 `--url-prefix "<g.urlPrefix>"`**（例如 `/module-erp`），**不能依赖 `menu_sql.py` 默认的 `/module-business`**——否则 `url_perm` 会指向旧前缀，导致新模块真实请求路径未命中规则或新规则形同虚设。前端 `gen_frontend.py --module-path` 与这里 `--url-prefix` 始终传同一个外部前缀。
   - 若项目网关自定义了业务路由前缀（如 `/business/**`），前端 `modulePath` 也是 `/business`，则传 `--url-prefix /business` 保持一致。若网关配了 `RewritePath` 导致鉴权看到的是 `/api/...`，按 `AuthorizationManager` 实际看到的 `getURI().getPath()` 传 `--url-prefix`。
 - **single 单体**：`server.servlet.context-path` 默认 `/`，Controller 是 `/v1/book` → **`url_perm` 写 `POST:/v1/book/page`**（`--scaffold single` 默认 `url_prefix` 为空）。
 
@@ -59,7 +60,7 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/menu_sql.py \
   --route-name "<页面 defineOptions 的 name>" \
   --icon "ri:menu-line" \
   --scaffold <single|cloud> \
-  --url-prefix "<前端实际 modulePath；single 传 ''，cloud 默认 /module-business>" \
+  --url-prefix "<前端实际 modulePath；single 传 ''，cloud 默认模块传 /module-business，非默认/新建模块必须传该模块实际前缀如 /module-erp>" \
   --controller "<目标模块/src/main/java/.../XxxController.java>" \
   --perm-group "<菜单中文名>" \
   --role-ids "ADMIN" \
