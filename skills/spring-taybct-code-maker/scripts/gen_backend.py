@@ -40,7 +40,9 @@ from common import (  # noqa: E402
     module_rel_path,
 )
 from resolve_templates import resolve_backend_templates  # noqa: E402
-from spec_to_model import build_model, execute_ddl, render_ddl  # noqa: E402
+from spec_to_model import build_model, render_ddl  # noqa: E402
+from db_config import discover_datasource  # noqa: E402
+from prepare_database import prepare_database, load_seed_map  # noqa: E402
 
 
 def find_target_module(project_root: Path | None, scaffold: str, explicit: str) -> Path:
@@ -122,14 +124,22 @@ def main() -> int:
     ap.add_argument("--author", default="xijieyin")
     ap.add_argument("--strip-prefix", default="t_")
     ap.add_argument("--base-service", default="")
-    ap.add_argument("--db-type", choices=["pg", "mysql"], default="pg")
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=0, help="数据库端口（默认读取 .taybct/ports.json 或 5432/3306）")
-    ap.add_argument("--database", default="taybct")
-    ap.add_argument("--schema", default="public")
-    ap.add_argument("--user", default="postgres")
-    ap.add_argument("--password", default="", help="数据库密码（推荐走环境变量 DB_PASSWORD；默认本地 PG password）")
-    ap.add_argument("--apply-ddl", action="store_true", help="--spec 模式下先执行 CREATE TABLE IF NOT EXISTS 建表（绝不 DROP 已有表）")
+    ap.add_argument("--db-type", choices=["", "pg", "mysql", "sqlite"], default="", help="指定数据库类型；默认自动读取后端配置文件识别")
+    ap.add_argument("--ds", default="", help="指定 dynamic-datasource 数据源节点名（如 pgsql-db/sqlite3/mysql-db），默认按后端配置 primary")
+    ap.add_argument("--no-backend-config", action="store_true", help="不读取后端配置文件，强制仅使用命令行/默认连接参数")
+    ap.add_argument("--host", default="", help="覆盖数据库 host（默认取后端配置文件中的 url）")
+    ap.add_argument("--port", type=int, default=0, help="数据库端口（默认取后端配置，未识别时读 .taybct/ports.json 或 5432/3306）")
+    ap.add_argument("--database", default="", help="覆盖数据库名（默认取后端配置）")
+    ap.add_argument("--schema", default="", help="PG schema（默认取 jdbc currentSchema 或 public）")
+    ap.add_argument("--user", default="", help="覆盖数据库用户名（默认取后端配置）")
+    ap.add_argument("--password", default=None, help="覆盖数据库密码（默认自动解密配置中的 ENC(...) 或取 DB_PASSWORD）")
+    ap.add_argument("--sm4-key", default="", help="自定义 sm4.key 路径（用于解密配置中的 ENC(...)）")
+    ap.add_argument("--sqlite-path", default="", help="覆盖 SQLite 数据库文件路径")
+    ap.add_argument("--apply-ddl", action="store_true", help="执行 CREATE TABLE IF NOT EXISTS 建表（绝不 DROP 已有表），默认读取后端数据库配置")
+    ap.add_argument("--seed", action="store_true", help="向表中插入业务测试数据（优先取 --seed-file，不足自动智能生成）")
+    ap.add_argument("--seed-count", type=int, default=10, help="--seed 时每张表的目标测试数据条数（默认 10）")
+    ap.add_argument("--seed-file", default="", help="AI 按业务需求编写的示例数据 JSON 路径（{\"表名\": [{字段: 值}]}）")
+    ap.add_argument("--force-seed", action="store_true", help="表内已有数据时仍追加测试数据（默认非空表跳过）")
     ap.add_argument("--no-audit", action="store_true", help="--spec 模式不自动补审计基础字段")
     ap.add_argument("--work-dir", default="", help="中间产物目录（默认缓存目录 work/<模块名>）")
     ap.add_argument("--dry-run", action="store_true", help="只渲染+排版+检查到预览目录，不写入项目")
@@ -170,32 +180,78 @@ def main() -> int:
     model_json = work_dir / "model.json"
     ddl_path = work_dir / "schema.sql"
 
-    db_port = args.port or default_db_port(project_root, args.db_type)
-    db_password = args.password or os.environ.get("DB_PASSWORD") or ("password" if args.db_type == "pg" else "")
+    # 自动从后端配置文件解析数据库连接（显式 CLI 参数优先）
+    overrides = {"host": args.host, "port": args.port, "database": args.database, "schema": args.schema, "user": args.user}
+    if args.password is not None:
+        overrides["password"] = args.password
+    db_info = None
+    db_warnings: list[str] = []
+    if not args.no_backend_config and project_root:
+        try:
+            db_info = discover_datasource(project_root, module, scaffold, ds_name=args.ds, db_type=args.db_type,
+                                          overrides=overrides, sm4_key_path=args.sm4_key)
+            if db_info.get("warnings"):
+                db_warnings.extend(db_info["warnings"])
+        except Exception as e:  # noqa: BLE001
+            db_warnings.append(f"自动读取后端数据库配置异常，回退命令行/默认参数: {e}")
+            db_info = None
+    if db_info is None:
+        bt = args.db_type or "pg"
+        port = args.port or default_db_port(project_root, bt if bt in ("pg", "mysql") else "pg")
+        db_info = {"dbType": bt, "host": args.host or "127.0.0.1", "port": port,
+                   "database": args.database or "taybct", "schema": args.schema or ("public" if bt == "pg" else ""),
+                   "user": args.user or ("postgres" if bt == "pg" else "root"),
+                   "password": args.password if args.password is not None else (os.environ.get("DB_PASSWORD") or ("password" if bt == "pg" else "")),
+                   "sqlitePath": args.sqlite_path or "", "sourceFiles": [], "warnings": db_warnings}
+    else:
+        if args.sqlite_path:
+            db_info["sqlitePath"] = str(Path(args.sqlite_path).resolve())
+        if not db_info.get("password") and args.password is None and os.environ.get("DB_PASSWORD"):
+            db_info["password"] = os.environ["DB_PASSWORD"]
+
+    eff_db_type = db_info["dbType"]
+    if eff_db_type not in ("pg", "mysql") and (args.tables):
+        eff_db_type = args.db_type if args.db_type in ("pg", "mysql") else "pg"
 
     # 1. 构建 model.json
     if args.spec:
         spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
         model = build_model(spec, base_package, args.author, args.strip_prefix, not args.no_audit, args.base_service)
         model_json.write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding="utf-8")
-        ddl_sql = render_ddl(model, args.db_type, args.schema)
+        schema_name = db_info.get("schema") or "public"
+        ddl_sql = render_ddl(model, db_info["dbType"] if not args.dry_run else (eff_db_type or "pg"), schema_name)
         ddl_path.write_text(ddl_sql, encoding="utf-8")
-        if args.apply_ddl and not args.dry_run:
-            execute_ddl(model, ddl_sql, args.db_type, args.host, db_port, args.database, args.schema, args.user, db_password)
-            print(f"[backend] 已在 {args.database} 执行建表 DDL（CREATE TABLE IF NOT EXISTS）")
     else:
         tables = [t.strip() for t in args.tables.split(",") if t.strip()]
+        dump_db_type = eff_db_type if eff_db_type in ("pg", "mysql") else "pg"
         cmd([
             sys.executable, str(maker_scripts / "dump_model.py"),
-            "--db-type", args.db_type, "--host", args.host, "--port", str(db_port),
-            "--database", args.database, "--schema", args.schema,
-            "--user", args.user, "--password", db_password,
+            "--db-type", dump_db_type, "--host", db_info["host"] or "127.0.0.1", "--port", str(db_info["port"] or default_db_port(project_root, dump_db_type)),
+            "--database", db_info["database"], "--schema", db_info.get("schema") or "public",
+            "--user", db_info["user"], "--password", db_info["password"],
             "--tables", ",".join(tables), "--base-package", base_package,
             "--author", args.author, "--strip-prefix", args.strip_prefix,
             "--base-service", args.base_service, "--output", str(model_json),
         ], check=True)
 
     model = json.loads(model_json.read_text(encoding="utf-8"))
+
+    # 1.5 按后端配置自动建业务表与插入测试数据
+    db_prep = None
+    if args.apply_ddl or args.seed:
+        db_prep = prepare_database(
+            model, db_info, apply_ddl=args.apply_ddl, seed=args.seed, seed_count=args.seed_count,
+            seed_map=load_seed_map(args.seed_file), force_seed=args.force_seed, dry_run=args.dry_run, work_dir=work_dir,
+        )
+        ds_desc = db_prep["datasource"]
+        if args.apply_ddl and not args.dry_run:
+            print(f"[backend] 建表完成 -> 数据源 {ds_desc['dsName']} ({ds_desc['dbType']} {ds_desc['database']})，新建 {len(db_prep['tablesCreated'])} 张，已存在 {len(db_prep['tablesExisting'])} 张")
+        if args.seed:
+            print(f"[backend] 测试数据插入: {db_prep['seedInserted']} | 跳过: {db_prep['seedSkipped']}")
+        for err_t, err_m in (db_prep.get("errors") or {}).items():
+            print(f"[backend][DB-ERROR] {err_t}: {err_m}")
+        for w in (db_prep.get("warnings") or []):
+            print(f"[backend][DB-WARN] {w}")
 
     # 2. 覆盖保护检查（写项目前）
     target_java = (work_dir / "preview" / "java") if args.dry_run else (module / "src/main/java")
@@ -287,8 +343,11 @@ def main() -> int:
     last_model = work_dir / "last-model.json"
     shutil.copyfile(model_json, last_model)
 
+    db_ok = True if db_prep is None else bool(db_prep.get("ok"))
     summary = {
-        "ok": bool(rule_ok and (compile_ok is not False)),
+        "ok": bool(rule_ok and (compile_ok is not False) and db_ok),
+        "dbConfig": db_prep.get("datasource") if db_prep else None,
+        "dbPrepare": db_prep,
         "scaffold": scaffold,
         "module": str(module),
         "basePackage": base_package,
