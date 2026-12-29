@@ -1,6 +1,6 @@
 ---
 name: spring-taybct-code-maker
-description: spring-taybct 项目的组合代码生成与演示闭环技能（衔接 spring-taybct-init 之后使用）：AI 根据用户提供的文字描述、Word(.doc/.docx)、图片原型/流程图/表结构截图、Excel(.xls/.xlsx/.csv)、PDF（含扫描件）等多格式业务需求，先解析文档与视觉识读图片梳理字段和业务规则，自动读取后端配置文件中的数据库连接（支持 dynamic-datasource 多数据源 primary 选择与 ENC(...) SM4 密文自动解密）创建业务表并插入业务测试数据；再按官方 MyBatisX ftl 模板（Controller-Service-Mapper-MP3 后端 CRUD；前端按底座选 VUE3-TS-Template 或 vue-pure-admin-template）生成基础增删改查并以之为风格基准编写业务代码，随后重启前后端服务并打开/刷新浏览器预览。后端 cloud 默认生成到 module-business（用户指定其它模块则从用户）、single 默认生成到 run 启动模块；cloud 重启时确保 gateway、auth、system（module-system）、websocket（admin-websocket）4 个必要服务在线，只重启 business 业务模块。当用户说“在 taybct 项目里生成业务代码/功能并跑起来”“根据需求文档/Word/PDF/Excel/原型图生成前后端代码”“按后端配置生成业务表和测试数据”“生成增删改查页面并演示”“用 spring-taybct-code-maker”“/spring-taybct-code-maker”“接着 spring-taybct-init 初始化好的项目做功能”时使用。不适用于全新项目初始化（先用 spring-taybct-init）或单独的纯后端 MyBatisX 规则排版流水线（用 spring-taybct-MybatisX-maker）。
+description: spring-taybct 项目的组合代码生成与运行演示闭环技能（衔接 spring-taybct-init 之后使用）：AI 根据用户提供的文字描述、Word(.doc/.docx)、图片原型/流程图/表结构截图、Excel(.xls/.xlsx/.csv)、PDF（含扫描件）等多格式业务需求，先解析文档与视觉识读图片梳理字段和业务规则，在生成前后端业务代码的同时生成正式数据库建表 SQL 代码并落盘到后端项目 sql/business/ 目录，自动读取后端配置文件中的数据库连接（支持 dynamic-datasource 多数据源 primary 选择与 ENC(...) SM4 密文自动解密）执行建表并插入业务测试数据；再按官方 MyBatisX ftl 模板（Controller-Service-Mapper-MP3 后端 CRUD；前端按底座选 VUE3-TS-Template 或 vue-pure-admin-template）生成基础增删改查并以之为风格基准编写业务代码。支持后续需求变更闭环：对比新旧需求与数据库真实结构，安全增量同步修改表结构（加列、renamedFrom 改名保数据、改长度/精度/必填回填，确认后删列/缩容）与存量业务数据/测试数据，输出带时间戳的迁移与回滚 SQL，再基于自动备份 diff 合并更新前后端代码、编译重启与浏览器回归。随后重启前后端服务并打开/刷新浏览器预览。后端 cloud 默认生成到 module-business（用户指定其它模块则从用户）、single 默认生成到 run 启动模块；cloud 重启时确保 gateway、auth、system（module-system）、websocket（admin-websocket）4 个必要服务在线，只重启 business 业务模块。当用户说“在 taybct 项目里生成业务代码/功能并跑起来”“根据需求文档/Word/PDF/Excel/原型图生成前后端代码和数据库表”“按后端配置生成业务表和测试数据”“需求变了同步改表结构和数据”“给已有功能加字段/改字段并同步代码”“生成增删改查页面并演示”“用 spring-taybct-code-maker”“/spring-taybct-code-maker”“接着 spring-taybct-init 初始化好的项目做功能”时使用。不适用于全新项目初始化（先用 spring-taybct-init）或单独的纯后端 MyBatisX 规则排版流水线（用 spring-taybct-MybatisX-maker）。
 agent_created: true
 ---
 
@@ -8,7 +8,9 @@ agent_created: true
 
 本技能承接 `spring-taybct-init` 初始化并启动的项目，完成一条完整闭环：
 
-**确认环境与需求（文字/Word/图片/Excel/PDF）→ 多格式需求解析与视觉识读 →（分支保护）→ 自动读后端数据库配置建表+插测试数据并生成后端基础 CRUD → 生成前端基础 CRUD → 按业务规则清单编写业务代码并编译/检查 → 重启前后端服务 → 打开/刷新浏览器交付预览。**
+**首次生成：确认环境与需求（文字/Word/图片/Excel/PDF）→ 多格式需求解析与视觉识读 →（分支保护）→ 生成数据库建表 SQL 代码落盘项目 `sql/business/` + 自动读后端配置建表插测试数据 + 生成后端基础 CRUD → 生成前端基础 CRUD → 按业务规则清单编写业务代码并编译/检查 → 重启前后端服务 → 打开/刷新浏览器交付预览。**
+
+**后续需求变更：合并新旧需求更新 spec/seed/规则清单 → 表结构与数据 dry-run 只读预览（给用户核对）→ `migrate_schema.py --apply` 同步改表结构+刷存量数据+upsert 测试数据并落盘迁移/回滚 SQL → 同步后端与前端业务代码（利用自动备份 diff 合并手工逻辑）→ 编译重启 → 回归验证交付。**
 
 文中 `<skill>` 指本技能目录（默认 `~/.workbuddy/skills/spring-taybct-code-maker`）；`python` 指可用的 Python 3.9+（Windows 也可为 `py -3`）。
 Windows Git Bash 下执行带 URL 路径参数（如 `--module-path /xxx`、`--route-path /xxx`）的命令时，在命令前加 `MSYS_NO_PATHCONV=1`（脚本已内置盘符污染拦截）。
@@ -33,10 +35,12 @@ Windows Git Bash 下执行带 URL 路径参数（如 `--module-path /xxx`、`--r
    - 后端底座 `cloud`：**所有 AI 生成的后端代码默认放 `module-business` 业务模块**（`spring-taybct-modules/*-module-business`）；只有用户明确提出“放到 xxx 模块”时才用 `--module` 放到用户指定模块，并用 `--module-dir` 同步给重启脚本。
    - 后端底座 `single`：默认直接生成到启动模块 `run` 下（`--module <项目根>/run`），且 `basePackage` 必须在 `RunApplication` 包或子包内（脚本已强制检查组件扫描）。
 3. **先建本地分支再改项目文件**：向 git 仓库项目写入任何生成代码或业务代码前，先按 `references/business-customization.md` 第 3 节确认并新建本地分支（如 `feat/<功能名>`），不得在 `main`/`cloud`/`single`/`dev` 等主干/开发分支上直接写入。遵守用户全局规约：cloud 基线分支 `cloud`、single 基线分支 `single`（若本地只有 `main` 等其它分支，从当前 HEAD 建分支并说明）。**不自动 git commit / push**，除非用户明确要求（提交推送前先合并远端对应基线最新代码并确认无冲突）。
-4. **覆盖保护**：`gen_backend.py` 与 `gen_frontend.py` 发现目标同名文件已存在时会中止并返回退出码 3 与冲突列表。向用户展示受影响文件、征得明确同意后，才加 `--overwrite` 重跑；**已有手工修改的文件禁止未经确认直接覆盖**。推荐先用 `--dry-run` 预览。
-5. **数据库、测试数据与密码安全**：
-   - 建表只用 `CREATE TABLE IF NOT EXISTS`（`--apply-ddl`），绝不自动 DROP/TRUNCATE 已有表、不修改已有列结构、不删除已有数据。
-   - 测试数据（`--seed`）默认**非空表跳过不重复插入**；只有用户明确要求重置或追加时才使用 `--force-seed`。业务建表和测试数据是功能演示的必要步骤，随 `--apply-ddl --seed` 执行无需逐表询问；但 `sys_menu` 菜单 SQL 写库仍需用户同意。
+4. **覆盖保护与手工代码合并**：`gen_backend.py` 与 `gen_frontend.py` 发现目标同名文件已存在时会中止并返回退出码 3 与冲突列表。向用户展示受影响文件、征得明确同意后，才加 `--overwrite` 重跑；**已有手工修改的文件禁止未经确认直接覆盖**。加 `--overwrite` 时脚本会**自动把原有文件备份到 `<work-dir>/backup/<时间戳>/`（输出 `backupDir`）**，AI **必须用 diff 对照备份把原有手工编写的业务逻辑合并回新生成代码**，严禁覆盖后直接丢弃自定义逻辑。推荐先用 `--dry-run` 预览。
+5. **数据库表代码同步生成、增量演进与数据安全**：
+   - **生成业务代码必须同时生成数据库表代码**：`--spec` 模式下必须把建表 SQL 作为正式产物写入后端项目 `sql/business/<功能名>_schema.sql`（`gen_backend.py` 自动落盘到 `projectSqlFile`）并纳入当前功能分支，不得只在数据库里建表而不交付 SQL 代码文件；也不得篡改官方初始化脚本 `taybct.sql` 或 `_ini/` 下文件。
+   - 首次建表只用 `CREATE TABLE IF NOT EXISTS`（`--apply-ddl`），绝不自动 DROP/TRUNCATE 已有表。
+   - **后续需求改表与改数据必须走 `migrate_schema.py` 增量迁移**（详见“后续需求变更”章节与 `references/schema-evolution.md`）：先不加 `--apply` 做 dry-run 只读预览并核对 SQL → 确认后加 `--apply` 执行并自动把迁移 SQL 与回滚 SQL 写入项目 `sql/business/migrations/`。**严禁 DROP 业务表重建或手工清空表重插种子来“改表”**。删列（`--drop-columns`）、缩容/跨类型变更（`--allow-type-change`）必须先征得用户明确同意（脚本会自动先备份整表，SQLite 重建保留旧表为 `<tbl>_old_<时间戳>`）。
+   - 测试数据（`--seed`）默认**非空表跳过不重复插入**；只有用户明确要求重置或追加时才使用 `--force-seed`。后续需求更新测试数据用 `migrate_schema.py --sync-seed`（按业务键 upsert，只处理 `seed.json` 写出的行，不动其它真实业务数据）。`sys_menu` 菜单 SQL 写库仍需用户同意。
    - 数据库连接默认**自动读取后端配置文件**（含 dynamic-datasource 主数据源 `primary` 和 `ENC(...)` 密文 SM4 自动解密），不默认写死 PG；连接参数必须与后端实际主数据源对齐（否则页面查询报“表不存在”）。密码不写入项目源码文件、不在总结或日志中回显明文（脚本已脱敏）。
 6. **多来源需求完整识读（上传文档/图片时不可跳过）**：
    - 用户提供 Word/Excel/PDF/图片需求资料时，必须先运行 `extract_requirements.py` 提取，并**用 `Read` 读完全部文本/Markdown、用 `ViewImage` 逐张查看全部 `allImagesForVision` 图片（含扫描 PDF 页图、原型图、流程图、表结构截图）**，严禁只看文件名或部分文字就开始生成代码。
@@ -79,7 +83,7 @@ Windows Git Bash 下执行带 URL 路径参数（如 `--module-path /xxx`、`--r
    - 读 `manifest.json`，处理 `warnings`（例如不支持的格式或 `.doc` 转换失败时提示用户转换或补文字）。
    - **逐项识读**：用 `Read` 读完 `allMarkdownFiles`（大 Excel 看 `allCsvFiles` 核对完整行），用 **`ViewImage` 分批逐张查看全部 `allImagesForVision`**（内嵌原型图、流程图、表结构截图、扫描 PDF 渲染页图）。
 3. **融合与结构化输出**：把文字补充、Markdown 表格与图片识读结果融合（用户在对话里最新明确的表述优先；材料间冲突列入待确认项），在工作目录生成：
-   - `spec.json`：`tables[].fields[]`（`name/type/length/remark/nullable`），枚举值写进 `remark`（如 `状态：0草稿 1已上架`），不手写审计字段。
+   - `spec.json`：`tables[].fields[]`（`name/type/length/remark/nullable`，decimal 建议 `precision/scale`，表可加 `indexes` 索引），枚举值写进 `remark`（如 `状态：0草稿 1已上架`），不手写审计字段。**若是后续需求变更**：`spec.json` 必须写全目标表的完整字段清单；字段改名写 `renamedFrom`（旧列名），新增必填字段写 `defaultValue`，详见 `references/schema-evolution.md`。
    - `seed.json`（`--seed-file` 用）：按业务文档/Excel/原型中的真实样例编写示例数据，未给样例时写 5–10 条有业务语义的中文示例记录（只写业务字段，主键与审计字段脚本自动填）。
    - `requirement-summary.md`：包含数据字段字典、页面交互、**编号业务规则清单（R01、R02…）**、菜单/权限/导入导出与待确认假设。
 4. **确认**：仅当存在关键歧义（表归属冲突、核心计算/状态规则缺失）时用 `AskUserQuestion` 提 1–3 个关键问题；文档清晰时简要展示表清单与核心规则摘要即可继续。
@@ -152,7 +156,8 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_backend.py \
   - 支持 PostgreSQL（`pg8000`）、SQLite（标准库 `sqlite3`，`--sqlite-path` 可覆盖文件路径）和 MySQL（需 `pymysql`）。日志与 JSON 中密码已脱敏。
   - `--ds <节点名>` 显式指定数据源节点，`--db-type pg|mysql|sqlite` 优先选对应类型节点；`--host/--port/--database/--schema/--user/--password` 仅在显式传入时覆盖。
   - 若后端 primary 是 `sqlite3`（cloud 默认），表会建在对应的 `.db` 文件中——这样后端启动后直接查这个库就能读到表和测试数据，不会出现“表建在了别的库里导致接口报表不存在”。
-- `--apply-ddl` 用 `CREATE TABLE IF NOT EXISTS` 幂等建表；`--seed` 插入测试数据：优先用 `--seed-file` 的业务示例，剩余条数按字段备注/枚举/外键智能补齐并自动填 Long 主键与审计字段；**表内已有数据默认跳过**（可加 `--force-seed` 强制追加，需用户同意）。不需要测试数据时不传 `--seed`。
+- **数据库表代码随业务代码生成并落盘项目**：`gen_backend.py --spec` 会自动把完整建表 SQL（含列/表注释、`precision/scale` 精度、`indexes` 索引）写到后端项目 `<项目根>/sql/business/<spec文件名>_schema.sql`（也可显式传 `--sql-dir <目录> --sql-name <功能名>` 控制，文件名形如 `<sql-name>_schema.sql`）。AI 在生成完业务代码后**必须 `Read` 该 `projectSqlFile` 核对**字段类型、长度、必填、默认值、注释和索引与需求文档一致（如有特殊复合约束或部分索引需求，可补充进该 SQL 或补充迁移脚本），并在交付中给出该 SQL 文件路径。
+- `--apply-ddl` 用 `CREATE TABLE IF NOT EXISTS` 幂等建表（不改已有表的列）；`--seed` 插入测试数据：优先用 `--seed-file` 的业务示例，剩余条数按字段备注/枚举/外键智能补齐并自动填 Long 主键与审计字段；**表内已有数据默认跳过**（可加 `--force-seed` 强制追加，需用户同意）。不需要测试数据时不传 `--seed`。
 - 也可在 `model.json` 生成后单独重跑建表/种子：`python <skill>/scripts/prepare_database.py --model <model.json> --project-root <后端根> --module <模块路径> --apply-ddl --seed --seed-file <seed.json>`。
 - 若 `dbPrepare.ok == false`（`dbPrepare.errors` 非空）：读取具体报错（数据库未启动、密码/密钥不匹配、端口不对等）先修复数据库连接再重跑建表，**不要在业务表没建好的情况下往下跑演示**。
 - `--verify` 用 Maven `mvn -B -DskipTests -pl <模块> -am compile`（无 Maven 则 Gradle）编译模块；若首次 `-am` 编译较慢属正常。
@@ -169,11 +174,11 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_backend.py \
 
 ### 生成结果处理
 
-- 脚本末尾 JSON 汇总里有：`module`、`basePackage`、`modelJson`、`files`（12×N 个文件）、`ruleCheckPass`、`compileVerified`、`checkReport`、`ddlSql`（建表 SQL）、`dbConfig`（脱敏后的数据源信息）与 `dbPrepare`（建表/测试数据结果：`tablesCreated`、`seedInserted`、`seedSkipped`、`errors`）。
+- 脚本末尾 JSON 汇总里有：`module`、`basePackage`、`modelJson`、`files`（12×N 个文件）、`ruleCheckPass`、`compileVerified`、`checkReport`、`projectSqlFile`（**项目内正式建表 SQL 代码文件**）、`ddlSql`（缓存目录建表 SQL）、`backupDir`（`--overwrite` 时原有同名文件自动备份目录）、`dbConfig`（脱敏后的数据源信息）与 `dbPrepare`（建表/测试数据结果：`tablesCreated`、`seedInserted`、`seedSkipped`、`errors`）。
 - 在交付中告知用户表建在了哪个数据源、各表插入了多少条测试数据。
 - **记录 `modelJson` 绝对路径**（下一阶段前端生成直接传 `--model <modelJson>`，保证前端字段/类型与后端完全一致）。
 - 若返回 `ruleCheckPass=false`（退出码 1）或编译失败（`compileVerified=false`）：读 `checkReport` 与编译报错，定位修复（参考 `spring-taybct-MybatisX-maker` 的 `references/ai-review.md`）并重新排版检查，修不好先如实报告，不继续往下走。
-- 若返回退出码 3（同名文件冲突）：列出冲突文件让用户确认是否覆盖或换个表/类名；确认覆盖后追加 `--overwrite`（模块原有同名类被覆盖时，AI 在覆盖前先备份原文件到缓存目录以便 diff 合并手工逻辑）。
+- 若返回退出码 3（同名文件冲突）：列出冲突文件让用户确认是否覆盖或换个表/类名；确认覆盖后追加 `--overwrite`（脚本会自动把原有同名文件备份到 `backupDir`，AI 必须 `diff` 对照 `backupDir` 把原有手工业务逻辑合并回来）。
 
 ## 阶段 3：生成前端基础增删改查（用户未要求纯后端时）
 
@@ -204,7 +209,7 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
 
 - `--module-path`：cloud 默认 `/module-business`（走网关 discovery locator 按服务名 `module-business` 路由），single 默认 `""`（空字符串）。生成后**必须检查**目标前端 `src/api` 里其它业务模块（如 system）的请求前缀写法：若前端 axios `baseURL` 或代理带 `/api`，或网关自定义了路由前缀（如 `/business`），按实际项目约定调整生成文件里 `api/<camel>/<camel>.ts` 的 `modulePath`（或传对应 `--module-path` 重新生成）。
 - 退出码 4：monorepo 存在多个 `src` 候选 → 用 `--src-dir` 指定用户选择的应用包 `src` 目录后重跑。
-- 退出码 3：同名文件冲突 → 经用户确认后加 `--overwrite` 重跑（覆盖前对已有同名文件先备份到缓存目录）。
+- 退出码 3：同名文件冲突 → 经用户确认后加 `--overwrite` 重跑（脚本会自动备份原文件到 `backupDir`，AI 随后用 diff 把原有定制交互/按钮合并回来）。
 - 已自动完成：跳过 Java `domain.ftl`、修复上游模板断行 import / 未插值 `use$` / `permission` 残留名 / hook API 引用路径不一致，并在项目已装依赖时运行本地 `prettier --write` 格式化生成文件。
 - 生成后立即检查输出 `warnings` 列表，并用阅读工具核对生成文件（特别是 `index.vue`、`edit.vue`/`form.vue`、`hook.tsx`、`api.ts`、`types.d.ts`）：确认 `useToggle`/`ElMessage` 等是否需补 import、组件 props/事件名是否与项目实际组件库版本匹配。详细参考 `references/templates-and-paths.md` 第 4 节。
 
@@ -231,6 +236,42 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
        ```
        经用户确认后用数据库客户端/pg8000 执行 `<临时目录>/menu.sql`（绝不未经同意直接写库）。
      - 本地静态路由：按项目路由配置文件的格式在合适模块路由文件中登记（同样保持项目风格，不破坏其它路由）。
+
+## 后续需求变更：同步修改表结构、数据与业务代码
+
+> 适用触发语：“再加个 xx 字段”“把 xx 字段改成 yy / 改下长度精度”“状态枚举调一下，把历史数据刷过来”“去掉旧字段”“需求文档更新了，按新版同步改表和代码”。
+> 详细规则与数据刷写格式见 **`references/schema-evolution.md`**。严禁用 DROP 表重建、清空表重插种子的方式应付表结构变更。
+
+1. **合并需求与规格**：读上一轮的 `spec.json`、`seed.json`、`requirement-summary.md`，合并用户最新文字/文档/原型图，更新完整 `spec.json`（写全目标表全部字段；改名加 `renamedFrom`、必填默认值加 `defaultValue`、decimal 写 `precision/scale`）、`seed.json` 与 `requirement-summary.md`（新增/修订 R 编号规则与表变更点）。检查后端与前端仓库都在 `feat/...` 功能分支（若被切回了主干则按阶段 1 重新建分支）。
+2. **准备数据规则（仅当存量数据需要刷写/口径变化时）**：在工作目录写 `data-rules.json`（如旧状态 `2` 改新状态 `3`、`set` 字典值批量更新、纯 `UPDATE` SQL 等，格式见 `schema-evolution.md` 第 4 节）。
+3. **dry-run 只读预览（必做）**：
+   ```bash
+   MSYS_NO_PATHCONV=1 python <skill>/scripts/migrate_schema.py \
+     --spec <最新 spec.json> \
+     --project-root <后端项目根> --module <目标模块绝对路径> --scaffold <cloud|single> \
+     --data-rules <data-rules.json> \
+     --seed-file <最新 seed.json> --sync-seed --seed-keys "t_xxx:<业务匹配列>" \
+     --name <变更英文名如 book_publisher> --work-dir <工作目录>/mig \
+     [--ds <数据源节点>] [--sqlite-path <实际SQLite文件>]
+   ```
+   - 不加 `--apply` 时只读连接后端 `primary` 数据源算 diff，**不改数据库、不写项目目录**，预览 SQL 写到 `<work-dir>/migration-preview/V...sql`。
+   - 读预览输出 JSON：`addedColumns` / `renamedColumns` / `alteredColumns` / `backfilledRows` / `dataRules[].affectedRows`（预估影响行数），并 `Read` 预览 SQL。
+   - 重点看保护项：`riskyChangesSkipped`（缩容/跨类型被拦截）与 `extraColumnsKept`（spec 未收录的多余列默认不删）。若确需删列或高风险变更，先向用户说明并征得同意后，在执行时追加 `--drop-columns t_xxx.col`（或 `all`）与/或 `--allow-type-change`。
+4. **执行迁移并落盘迁移/回滚 SQL**（数据表变更本身与常规演示种子/回填随 `--apply` 执行；遇到上述需确认的高风险项先拿到用户明确同意）：
+   - 在上一步命令末尾加 `--apply` 重跑。
+   - 成功后 SQL 写入 `<后端根>/sql/business/migrations/V<时间戳>__<name>.sql` 与同目录 `_rollback.sql`，同步输出最新模型 `model-after-migrate.json`。检查 `errors` 必须为空。
+5. **同步后端代码与项目建表基线 SQL**（在数据库结构已改好之后）：
+   ```bash
+   MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_backend.py \
+     --project-root <后端项目根> --scaffold <cloud|single> --module <目标模块路径> \
+     --spec <最新 spec.json> --sql-dir <后端根>/sql/business --sql-name <功能名> \
+     --apply-ddl --seed --seed-file <最新 seed.json> \
+     --overwrite --verify --json
+   ```
+   - `--overwrite` 会自动备份原有文件到返回的 `backupDir`（保留手工逻辑）；`projectSqlFile` 会更新为最新表结构基线 SQL。
+   - **AI 必须 `diff` 对照 `backupDir` 中的旧 `ServiceImpl`/`Controller`/`Mapper.xml`/`domain` 等**，把阶段 4 写过的自定义接口、业务校验、状态流转和导入导出定制合并回新文件，再跑一次 Maven/Gradle 编译确保通过。
+6. **同步前端代码**：用最新的 `modelJson` 运行 `gen_frontend.py ... --overwrite`（同样会自动备份到 `backupDir`），AI 用 diff 把原有的自定义查询项、按钮、弹窗交互和权限点合并回新生成的页面/`hook`/`api`/`types`，并补齐原型上新加的字段控件与查询条件；跑类型检查清零本次错误。
+7. **重启与回归验收**：按阶段 5 运行 `restart_services.py`、按阶段 6 刷新/打开浏览器，重点验证**改名/新增字段能正常新增、编辑、查询**，`data-rules` 刷过的历史状态在页面上展示正确，然后按阶段 7 汇报迁移项、影响行数、备份表名与代码合并结果。
 
 ## 阶段 5：重启前后端服务
 
@@ -283,7 +324,8 @@ cloud 重启非默认业务模块时，给后端重启加上 `--module-dir <该�
 按以下要点向用户汇报（不要冗长堆代码）：
 
 - **生成范围**：表/实体清单（表名 → 类名）、后端模块路径与基础包、前端底座与 `src` 路径、本地分支名（各仓库分别列出）；需求来源文件清单。
-- **数据库与测试数据**：实际建表所用的数据源（`dsName` / 类型 / 库名或 SQLite 文件路径）、新建表数量、`--seed` 每张表实际插入的测试数据条数（跳过或失败的表说明原因）、建表 DDL 与种子 JSON 路径。
+- **数据库与测试数据**：实际建表所用的数据源（`dsName` / 类型 / 库名或 SQLite 文件路径）、新建表数量、`--seed` 每张表实际插入的测试数据条数（跳过或失败的表说明原因）、**项目内建表 SQL 代码路径 `projectSqlFile`（如 `sql/business/xxx_schema.sql`）**与种子 JSON 路径。
+- **后续需求演进变更（如有）**：增量迁移 SQL 与回滚 SQL 路径（`sql/business/migrations/V...`）、新增/改名/修改/删除列清单、存量数据刷写条数与 `data-rules` 结果、测试数据 upsert 更新/插入条数、自动备份表名（`<tbl>_bak_*` / `<tbl>_old_*`）与代码 `backupDir` 合并说明、未执行的受保护风险项及原因。
 - **文件与业务逻辑**：
   - 基础 CRUD 数量（后端每表 12 个文件、前端 gx 每表 5 个 / pure 每表 7 个文件）。
   - **R 编号业务规则完成对照**（逐条列出 R01… 已完成并落在哪个类/方法；未实现项必须如实说明原因，不得隐瞒）、菜单 SQL 是否已执行。
@@ -311,7 +353,11 @@ cloud 重启非默认业务模块时，给后端重启加上 `--module-dir <该�
 | 扫描 PDF 无文字层 | 脚本会自动回退 WinRT 渲染整页 PNG 到 `allImagesForVision`；AI 必须用 `ViewImage` 逐页查看这些图片（或加 `--pdf-mode pages` 强制每页出图） |
 | 接口报“表不存在”或查不到测试数据 | 核对建表用的数据源是否等于后端运行时 `primary`（常见于把表建到了 PG 但后端 primary 是 `sqlite3`）；用 `--ds` / `--sqlite-path` 对准后端配置后重跑 `prepare_database.py` |
 | 后端配置数据库密码是 `ENC(...)` 但解密失败 | 确认 `sm4.key` 位置，用 `--sm4-key <路径>` 指定，或直接 `--password` 传数据库真实密码（不必写进项目文件） |
-| 测试数据未插入但表已建好 | 非空表默认跳过种子（`dbPrepare.seedSkipped`）；如需重新填充示例数据，经用户同意后加 `--force-seed` |
+| 测试数据未插入但表已建好 | 非空表默认跳过种子（`dbPrepare.seedSkipped`）；如需重新填充示例数据，经用户同意后加 `--force-seed`；更新已有演示数据用 `migrate_schema.py --sync-seed` |
+| 后续需求改了字段但接口报“列不存在” | 只重跑了 `gen_backend.py`（`--apply-ddl` 只 `CREATE TABLE IF NOT EXISTS` 不改已有列）。按“后续需求变更”章节先跑 `migrate_schema.py --apply` 改表再重启 |
+| 字段改名后旧数据变空/多出一列 | 在 `spec.json` 里漏了 `"renamedFrom": "旧列名"`。未执行迁移时补上 `renamedFrom` 重跑 dry-run；已执行时利用自动备份表 `<tbl>_bak_*` 或改名前数据 `UPDATE` 回填 |
+| 迁移预览有 `riskyChangesSkipped` 或 `extraColumnsKept` | 属安全保护：缩容/跨类型默认跳过、多余列默认不删。确实需要变更时，征得用户同意后加 `--allow-type-change` / `--drop-columns t_xxx.col` 再 `--apply` |
+| `--overwrite` 后自己写的业务方法不见了 | 不要回滚数据库；打开返回 JSON 的 `backupDir` 找到覆盖前的旧文件，`diff` 把自定义方法与逻辑合并回新文件后重新编译 |
 
 ## 脚本与参考文档
 
@@ -320,10 +366,11 @@ cloud 重启非默认业务模块时，给后端重启加上 `--module-dir <该�
 | `scripts/extract_requirements.py` | 多格式需求提取（Word/Excel/PDF/图片/txt/目录 → UTF-8 Markdown + CSV + 待视觉识读图片清单），内置 COM 老格式转换与 WinRT PDF 扫描页渲染回退 |
 | `scripts/db_config.py` | 后端数据源配置自动发现（dynamic primary / Nacos zip / yml）、纯 Python SM4 解密 `ENC(...)` 与 PG/SQLite/MySQL 统一执行器 |
 | `scripts/prepare_database.py` | 按后端数据库配置执行幂等建表并插入业务测试数据（支持 `--seed-file` 业务样例合并、枚举/外键智能生成与非空表跳过保护） |
-| `scripts/gen_backend.py` | 后端 CRUD 生成主控：`--tables` 读库或 `--spec` 需求规格 + `--apply-ddl` 建表 + `--seed` 测试数据 → FreeMarker 渲染 → 阿里排版 → 12 条规则检查 → 覆盖保护 → 可选编译 |
-| `scripts/spec_to_model.py` | 需求 JSON 表结构 → `model.json` 与幂等建表 DDL（自动补审计字段） |
+| `scripts/migrate_schema.py` | 后续需求表结构与数据增量迁移：对比最新 `spec.json` 与真实库列，加列/改名保数据/改类型必填回填/授权删列前备份/SQLite 安全重建 + `data-rules.json` 刷数据 + `--sync-seed` 测试数据 upsert + 输出迁移与回滚 SQL（默认 dry-run，`--apply` 执行） |
+| `scripts/gen_backend.py` | 后端 CRUD 生成主控：`--tables` 读库或 `--spec` 需求规格 → 建表 SQL 落盘项目 `--sql-dir`（默认 `<项目根>/sql/business`）+ `--apply-ddl` 建表 + `--seed` 测试数据 → FreeMarker 渲染 → 阿里排版 → 12 条规则检查 → 覆盖保护（`--overwrite` 自动备份 `backupDir`）→ 可选编译 |
+| `scripts/spec_to_model.py` | 需求 JSON 表结构 → `model.json` 与幂等建表 DDL（自动补审计字段，支持 decimal `precision/scale`、`indexes` 索引、`renamedFrom`/`defaultValue` 元数据与 `column_ddl_type` 统一类型映射） |
 | `scripts/resolve_templates.py` | 本地/缓存/Gitee 模板解析与下载缓存（支持 `--ref` 指定分支/tag） |
-| `scripts/gen_frontend.py` | 前端 CRUD 生成：按底座选 `VUE3-TS-Template` 或 `vue-pure-admin-template`，跳过 Java domain.ftl，自动修复已知模板缺陷、注入 `modulePath`、Prettier 格式化、覆盖保护 |
+| `scripts/gen_frontend.py` | 前端 CRUD 生成：按底座选 `VUE3-TS-Template` 或 `vue-pure-admin-template`，跳过 Java domain.ftl，自动修复已知模板缺陷、注入 `modulePath`、Prettier 格式化、覆盖保护（`--overwrite` 自动备份 `backupDir`） |
 | `scripts/java/RenderFrontend.java` | 前端 ftl 的 FreeMarker 渲染器（依赖 maker 的 FreeMarker jar 缓存与 `ModelData`） |
 | `scripts/restart_services.py` | 精准重启：cloud 保 4 个必要服务只重启 business（同步维护 `run.json`）；single 重启 `run`；前端重启唯一 dev 服务并解析实际 URL |
 | `scripts/menu_sql.py` | 生成幂等 `sys_menu`（可选 `sys_role_menu`）菜单 SQL（只生成不自动执行） |
@@ -331,3 +378,4 @@ cloud 重启非默认业务模块时，给后端重启加上 `--module-dir <该�
 | `references/business-customization.md` | 按用户需求扩展 CRUD 的后端/前端风格规范、自检表、编译与类型检查命令、Git 分支规约 |
 | `references/requirement-inputs.md` | 多格式需求输入提取与视觉识读规范、spec.json / seed.json / 含 R 编号规则的 requirement-summary.md 模板 |
 | `references/database-and-seed.md` | 后端数据源配置自动发现（含 primary 对齐、Nacos zip、SM4 ENC 解密）、自动建表与测试数据规则及排障 |
+| `references/schema-evolution.md` | 后续需求同步修改表结构/存量数据/测试数据与前后端代码合并完整规范、`renamedFrom`/`defaultValue`/`indexes` 写法、`data-rules.json` 格式与各方言注意事项 |

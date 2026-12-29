@@ -136,6 +136,8 @@ def main() -> int:
     ap.add_argument("--sm4-key", default="", help="自定义 sm4.key 路径（用于解密配置中的 ENC(...)）")
     ap.add_argument("--sqlite-path", default="", help="覆盖 SQLite 数据库文件路径")
     ap.add_argument("--apply-ddl", action="store_true", help="执行 CREATE TABLE IF NOT EXISTS 建表（绝不 DROP 已有表），默认读取后端数据库配置")
+    ap.add_argument("--sql-dir", default="", help="建表 SQL 落盘目录（默认 <项目根>/sql/business），生成业务代码同时把表结构 SQL 作为正式文件写入项目")
+    ap.add_argument("--sql-name", default="", help="建表 SQL 文件名前缀（默认取 --spec 文件名主干，生成 <sql-dir>/<名称>_schema.sql）")
     ap.add_argument("--seed", action="store_true", help="向表中插入业务测试数据（优先取 --seed-file，不足自动智能生成）")
     ap.add_argument("--seed-count", type=int, default=10, help="--seed 时每张表的目标测试数据条数（默认 10）")
     ap.add_argument("--seed-file", default="", help="AI 按业务需求编写的示例数据 JSON 路径（{\"表名\": [{字段: 值}]}）")
@@ -221,6 +223,25 @@ def main() -> int:
         schema_name = db_info.get("schema") or "public"
         ddl_sql = render_ddl(model, db_info["dbType"] if not args.dry_run else (eff_db_type or "pg"), schema_name)
         ddl_path.write_text(ddl_sql, encoding="utf-8")
+        # 同步把建表 SQL 作为正式产物写入后端项目 SQL 目录（业务代码与表结构代码同分支交付）
+        proj_root = project_root or module
+        sql_dir = Path(args.sql_dir).resolve() if args.sql_dir else (proj_root / "sql" / "business")
+        sql_dir.mkdir(parents=True, exist_ok=True)
+        sql_stem = args.sql_name or Path(args.spec).stem
+        sql_stem = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in sql_stem) or "business"
+        project_sql_file = sql_dir / f"{sql_stem}_schema.sql"
+        header = (
+            f"-- {sql_stem} 业务表结构脚本（由 spring-taybct-code-maker 随业务代码生成，供版本管理与部署执行）\n"
+            f"-- 数据源类型: {db_info['dbType']} | 生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+            "-- 注意：后续字段/表结构变更请通过 migrate_schema.py 生成增量迁移脚本，不要手工改已上线迁移文件\n\n"
+        )
+        if project_sql_file.exists() and project_sql_file.read_text(encoding="utf-8") != header + ddl_sql:
+            sql_bak_dir = work_dir / "sql-backup"
+            sql_bak_dir.mkdir(parents=True, exist_ok=True)
+            ts_bak = datetime.now().strftime("%Y%m%d%H%M%S")
+            shutil.copyfile(project_sql_file, sql_bak_dir / f"{project_sql_file.stem}.{ts_bak}{project_sql_file.suffix}")
+        project_sql_file.write_text(header + ddl_sql, encoding="utf-8")
+        print(f"[backend] 建表 SQL 已写入项目: {project_sql_file}")
     else:
         tables = [t.strip() for t in args.tables.split(",") if t.strip()]
         dump_db_type = eff_db_type if eff_db_type in ("pg", "mysql") else "pg"
@@ -257,6 +278,7 @@ def main() -> int:
     target_java = (work_dir / "preview" / "java") if args.dry_run else (module / "src/main/java")
     target_xml = (work_dir / "preview" / "resources") if args.dry_run else (module / "src/main/resources")
     cands = []
+    backup_dir = None
     if not args.dry_run:
         cands = [p for p in expected_files(module, model, base_package) if p.exists()]
     if cands and not args.overwrite:
@@ -266,6 +288,16 @@ def main() -> int:
         print(json.dumps({"ok": False, "exitCode": 3, "stage": "conflict", "error": msg,
                           "conflicts": [str(p) for p in cands]}, ensure_ascii=False))
         return 3
+    if cands and args.overwrite:
+        # --overwrite 前自动备份原文件，便于后续需求变更时 diff 合并手工编写的业务逻辑
+        ts = datetime.now().strftime("%Y%m%d%H%M%S")
+        backup_dir = work_dir / "backup" / ts
+        for c in cands:
+            rel_c = c.relative_to(module) if c.is_relative_to(module) else Path(c.name)
+            dest = backup_dir / rel_c
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(c, dest)
+        print(f"[backend] 覆盖前已自动备份 {len(cands)} 个原有文件到: {backup_dir}")
 
     # 3. 生成 ModelData.java 并编译 Render.java
     from common import find_freemarker_classpath  # noqa: E402
@@ -360,6 +392,8 @@ def main() -> int:
         "dryRun": args.dry_run,
         "previewDir": str(work_dir / "preview") if args.dry_run else "",
         "ddlSql": str(ddl_path) if args.spec else "",
+        "projectSqlFile": str(project_sql_file) if args.spec else "",
+        "backupDir": str(backup_dir) if backup_dir else "",
         "checkReport": str(report_md),
         "ruleCheckPass": rule_ok,
         "compileVerified": compile_ok,
