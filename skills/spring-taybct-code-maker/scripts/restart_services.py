@@ -175,13 +175,13 @@ def launch_java(backend_root: Path, name: str, module_dir: Path, port: int, scaf
     jar = find_jar(module_dir)
     log_file = backend_root / "logs" / "run" / f"{name}.log"
     log_file.parent.mkdir(parents=True, exist_ok=True)
+    if dry_run:
+        return {"name": name, "pid": 0, "port": port, "jar": str(jar or (module_dir / "target" / f"{name}.jar")), "log": str(log_file), "_dryRun": True}
     if jar is None:
         raise RuntimeError(f"未找到模块 {name} 的可执行 jar（{module_dir}/target 或 build/libs 下无 jar）")
     args = [java_bin("java"), "-Xms128m", "-Xmx512m", "-Dfile.encoding=UTF-8"]
     args += extra_jvm if extra_jvm is not None else middleware_jvm_args(backend_root, scaffold)
     args += ["-jar", str(jar)]
-    if dry_run:
-        return {"name": name, "pid": 0, "port": port, "jar": str(jar), "log": str(log_file), "_dryRun": True}
     kwargs: dict = {"cwd": str(backend_root), "stdin": subprocess.DEVNULL}
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -216,22 +216,80 @@ def find_business_jar_belongs(entry_jar: str, module_dir: Path) -> bool:
         return module_dir.name in entry_jar
 
 
+def build_target_modules_batch(backend_root: Path, targets: list[Path], offline: bool = False, dry_run: bool = False) -> tuple[bool, str]:
+    """多业务模块批量构建：Maven 合并成一条 -pl a,b -am package 减少重复编译上游；其它情况逐个 build_module。"""
+    mvn = find_maven_cmd(backend_root)
+    if mvn and len(targets) > 1:
+        rels = ",".join(module_rel_path(d, backend_root) for d in targets)
+        args = mvn + ["-B", "-DskipTests", "-pl", rels, "-am"] + (["-o"] if offline else []) + ["package"]
+        log_path = backend_root / "logs" / "run" / "build-target.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        if dry_run:
+            return True, "DRY-RUN: " + " ".join(args)
+        with open(log_path, "wb") as out:
+            p = subprocess.run(_win_wrap(args), cwd=str(backend_root), stdout=out, stderr=subprocess.STDOUT)
+        if p.returncode != 0:
+            return False, f"业务模块批量构建失败（exit={p.returncode}，日志 {log_path}）：\n{tail_lines(log_path, 35)}"
+        return True, f"批量构建成功（{len(targets)} 个模块，{log_path}）"
+    msgs = []
+    for d in targets:
+        ok, msg = build_module(backend_root, d, offline=offline, dry_run=dry_run)
+        if not ok:
+            return False, f"{d.name}: {msg}"
+        msgs.append(f"{d.name}: {msg}")
+    return True, " | ".join(msgs)
+
+
+def resolve_target_modules(backend_root: Path, args) -> list[Path]:
+    raw_multi = getattr(args, "module_dirs", "") or ""
+    raw_single = args.module_dir or ""
+    explicit: list[str] = []
+    for chunk in (raw_multi, raw_single):
+        explicit.extend(x.strip() for x in chunk.split(",") if x.strip())
+    if explicit:
+        dirs: list[Path] = []
+        for item in explicit:
+            p = Path(item)
+            if not p.is_absolute():
+                p = backend_root / p
+            p = p.resolve()
+            if not p.is_dir():
+                raise RuntimeError(f"指定的业务模块目录不存在: {p}")
+            if p not in dirs:
+                dirs.append(p)
+        return dirs
+    default_dir = find_module_dir_by_pattern(backend_root, "*-modules/*-module-business")
+    if default_dir is None:
+        raise RuntimeError("未找到默认业务模块目录 *-modules/*-module-business；如生成在其他模块请传 --module-dir 或 --module-dirs")
+    return [default_dir.resolve()]
+
+
 def restart_cloud_backend(backend_root: Path, args) -> dict:
-    # 目标业务模块目录：默认 module-business，用户指定其他模块则重启该模块
-    if args.module_dir:
-        biz_dir = Path(args.module_dir).resolve()
-    else:
-        biz_dir = find_module_dir_by_pattern(backend_root, "*-modules/*-module-business")
-        if biz_dir is None:
-            raise RuntimeError("未找到默认业务模块目录 *-modules/*-module-business；如生成在其他模块请传 --module-dir")
-    biz_port = args.module_port or parse_module_port(biz_dir, 8106)
-    biz_name = biz_dir.name  # 如 spring-taybct-module-business
+    biz_dirs = resolve_target_modules(backend_root, args)
+    target_ports: list[int] = []
+    target_names: list[str] = []
+    target_service_names: set[str] = set()
+    for idx, d in enumerate(biz_dirs):
+        p = (args.module_port if len(biz_dirs) == 1 and args.module_port else 0) or parse_module_port(d, 8106 + idx)
+        target_ports.append(p)
+        target_names.append(d.name)
+        # 精确匹配 run.json 里的服务名（不用模糊 business 子串，避免误停其它业务模块）
+        target_service_names.add(d.name)
+        m = re.search(r"module-([a-z0-9-]+)$", d.name)
+        if m:
+            target_service_names.add(f"module-{m.group(1)}")
+
+    # 校验多目标端口不互相冲突
+    if len(set(target_ports)) != len(target_ports):
+        return {"ok": False, "stage": "port_conflict", "error": f"待重启业务模块端口存在重复: {target_ports}"}
 
     old_state = load_run_state(backend_root)
+    required_names = {r[0] for r in CLOUD_REQUIRED}
+    required_ports = {r[2] for r in CLOUD_REQUIRED}
 
-    # 1. 先构建业务模块（失败不中断线上旧进程）
-    print(f"[restart] 构建业务模块 {biz_dir.name} ...")
-    ok, build_msg = build_module(backend_root, biz_dir, offline=args.offline, dry_run=args.dry_run)
+    # 1. 先构建所有目标业务模块（任一构建失败则不停止任何旧进程）
+    print(f"[restart] 构建 {len(biz_dirs)} 个业务模块: {', '.join(d.name for d in biz_dirs)} ...")
+    ok, build_msg = build_target_modules_batch(backend_root, biz_dirs, offline=args.offline, dry_run=args.dry_run)
     if not ok:
         return {"ok": False, "stage": "build_business", "error": build_msg}
     print(f"[restart] {build_msg}")
@@ -243,97 +301,123 @@ def restart_cloud_backend(backend_root: Path, args) -> dict:
         mod_dir = find_module_dir_by_pattern(backend_root, pattern)
         if mod_dir is None:
             return {"ok": False, "stage": "locate_required", "error": f"未找到必要服务模块目录 pattern={pattern}"}
-        # 若 state 里有记录端口则优先用（cloud 必要服务默认端口固定）
         st_entry = next((x for x in old_state if x.get("name") == name), None)
         port = int(st_entry.get("port") or default_port) if st_entry else default_port
         running = port_open(port) or (st_entry and pid_alive(int(st_entry.get("pid") or 0)))
-        if running:
-            # 确认 pid 状态保留：若 state 中有且 pid 存活则沿用，否则仅端口在线时尝试找端口 PID
-            pid = int(st_entry["pid"]) if st_entry and pid_alive(int(st_entry.get("pid") or 0)) else (pids_listening_on_port(port)[0] if pids_listening_on_port(port) else 0)
+        if running or args.dry_run:
+            pid = int(st_entry["pid"]) if st_entry and pid_alive(int(st_entry.get("pid") or 0)) else 0
+            if not pid and not args.dry_run:
+                pids = pids_listening_on_port(port)
+                pid = pids[0] if pids else 0
             merged.append({
                 "name": name, "pid": pid, "port": port,
                 "jar": (st_entry or {}).get("jar", ""), "log": (st_entry or {}).get("log", ""),
             })
             required_status[name] = {"port": port, "running": True, "action": "kept"}
             continue
-        # 未运行 → 构建（如需要）并启动该必要服务
         print(f"[restart] 必要服务 {name} 未运行，正在拉起...")
         if find_jar(mod_dir) is None:
             b_ok, b_msg = build_module(backend_root, mod_dir, offline=args.offline, dry_run=args.dry_run)
             if not b_ok:
                 return {"ok": False, "stage": "build_required", "error": f"必要服务 {name} 构建失败: {b_msg}"}
         entry = launch_java(backend_root, name, mod_dir, port, "cloud", dry_run=args.dry_run)
-        if not args.dry_run:
-            ok_s, err = wait_for_service(entry, args.wait, port)
-            if not ok_s:
-                return {"ok": False, "stage": "start_required", "error": f"必要服务 {name} 启动失败: {err}"}
+        ok_s, err = wait_for_service(entry, args.wait, port)
+        if not ok_s:
+            return {"ok": False, "stage": "start_required", "error": f"必要服务 {name} 启动失败: {err}"}
         clean = {k: v for k, v in (entry or {}).items() if not k.startswith("_")}
         merged.append(clean)
         required_status[name] = {"port": port, "running": True, "action": "started"}
 
-    # 保留 run.json 中其他不属于业务模块且仍存活的进程记录（例如用户手动加的其他模块）
-    for x in old_state:
-        pid = int(x.get("pid") or 0)
-        is_biz = (
-            "business" in str(x.get("name", "")).lower()
-            or int(x.get("port") or 0) == biz_port
-            or (x.get("jar") and find_business_jar_belongs(str(x["jar"]), biz_dir))
-            or biz_dir.name in str(x.get("jar", ""))
-        )
-        if not is_biz and pid and pid_alive(pid) and all(x.get("name") != m["name"] for m in merged):
-            merged.append(x)
+    def belongs_to_target(entry_item: dict) -> bool:
+        jpath = str(entry_item.get("jar") or "")
+        nm = str(entry_item.get("name") or "")
+        pt = int(entry_item.get("port") or 0)
+        for d in biz_dirs:
+            if jpath and (find_business_jar_belongs(jpath, d) or d.name in jpath):
+                return True
+        if nm in target_service_names:
+            return True
+        # 仅当端口属于目标业务模块且不属于必要服务时按端口归属（防止误伤）
+        if pt and pt in target_ports and pt not in required_ports:
+            # 若 name 明确指向另一个模块目录且非本目标，不误判
+            for d in biz_dirs:
+                if d.name in nm or nm in target_service_names:
+                    return True
+            if not nm or nm not in required_names:
+                return True
+        return False
 
-    # 3. 停止旧业务进程（仅限 java 进程且属于本业务模块/端口）
+    # 保留 run.json 中不属于本次目标模块的其它存活业务模块/服务记录（例如 module-business 与其它业务模块互不干扰）
+    target_ports_set = set(target_ports)
+    for x in old_state:
+        if belongs_to_target(x):
+            continue
+        pid = int(x.get("pid") or 0)
+        nm = str(x.get("name") or "")
+        if nm in required_names and any(m["name"] == nm for m in merged):
+            continue
+        if (pid and pid_alive(pid)) or (args.dry_run and pid == 0):
+            if all(x.get("name") != m["name"] for m in merged):
+                merged.append(x)
+
+    # 3. 停止旧目标业务进程（必须确认 java 进程且归属目标模块/目录，绝不按模糊子串乱停）
     to_stop: list[int] = []
     for x in old_state:
         pid = int(x.get("pid") or 0)
-        if pid and pid_alive(pid):
-            belongs = (
-                int(x.get("port") or 0) == biz_port
-                or "business" in str(x.get("name", "")).lower()
-                or biz_dir.name in str(x.get("jar", ""))
-                or (x.get("jar") and find_business_jar_belongs(str(x["jar"]), biz_dir))
-            )
-            if belongs:
-                cl = process_cmdline(pid)
-                if "java" in cl.lower() or cl == "":
-                    to_stop.append(pid)
-    for pid in pids_listening_on_port(biz_port):
+        if not (pid and pid_alive(pid)) or not belongs_to_target(x):
+            continue
         cl = process_cmdline(pid)
-        if "java" in cl.lower() and (biz_dir.name in cl or str(biz_dir) in cl or biz_port == parse_module_port(biz_dir, 8106)):
+        if "java" in cl.lower() or cl == "":
             to_stop.append(pid)
+    for pt in target_ports_set:
+        for pid in pids_listening_on_port(pt):
+            cl = process_cmdline(pid)
+            if "java" in cl.lower() and any(d.name in cl or str(d) in cl for d in biz_dirs):
+                to_stop.append(pid)
     for pid in sorted(set(to_stop)):
-        print(f"[restart] 停止旧业务进程 pid={pid}")
+        print(f"[restart] 停止目标业务进程 pid={pid}")
         if not args.dry_run:
             terminate_pid(pid)
 
-    # 4. 启动新业务进程并等待端口就绪
-    print(f"[restart] 启动业务模块 {biz_name}（端口 {biz_port}）...")
-    entry = launch_java(backend_root, biz_name, biz_dir, biz_port, "cloud", dry_run=args.dry_run)
-    if not args.dry_run:
-        ok_b, err = wait_for_service(entry, args.wait, biz_port)
-        if not ok_b:
-            # 业务失败时仍保留必要服务状态（不触发停全部）
-            save_run_state(backend_root, merged)
-            return {"ok": False, "stage": "start_business", "error": err, "requiredServices": required_status}
-    clean_biz = {k: v for k, v in (entry or {}).items() if not k.startswith("_")}
-    merged = [m for m in merged if m.get("name") != clean_biz["name"]] + [clean_biz]
+    # 4. 依次启动各目标模块并等待端口就绪
+    restarted: list[dict] = []
+    for idx, d in enumerate(biz_dirs):
+        biz_port = target_ports[idx]
+        biz_name = d.name
+        print(f"[restart] 启动业务模块 {biz_name}（端口 {biz_port}）...")
+        entry = launch_java(backend_root, biz_name, d, biz_port, "cloud", dry_run=args.dry_run)
+        if not args.dry_run:
+            ok_b, err = wait_for_service(entry, args.wait, biz_port)
+            if not ok_b:
+                # 失败时已启动的目标模块记录也写回 run.json，便于后续管理；绝不停必要服务
+                cur_clean = {k: v for k, v in (entry or {}).items() if not k.startswith("_") and k != "_dryRun"}
+                merged = [m for m in merged if m.get("name") != cur_clean.get("name")] + ([cur_clean] if cur_clean.get("name") else [])
+                save_run_state(backend_root, merged)
+                return {"ok": False, "stage": "start_business", "error": f"{biz_name}: {err}", "requiredServices": required_status, "restartedModules": restarted}
+        clean_biz = {k: v for k, v in (entry or {}).items() if not k.startswith("_")}
+        merged = [m for m in merged if m.get("name") != clean_biz["name"]] + [clean_biz]
+        restarted.append({
+            "module": str(d), "name": biz_name, "port": biz_port,
+            "pid": clean_biz.get("pid"), "log": clean_biz.get("log"),
+        })
 
     # 5. 写回 run.json 并复核 4 个必要服务端口仍在线
     if not args.dry_run:
         save_run_state(backend_root, merged)
     for name, st in required_status.items():
-        st["running"] = args.dry_run or port_open(int(st["port"]))
+        st["running"] = True if args.dry_run else port_open(int(st["port"]))
     all_req_ok = all(st["running"] for st in required_status.values())
 
+    first = restarted[0]
     return {
         "ok": all_req_ok,
         "stage": "done",
-        "module": str(biz_dir),
-        "businessName": biz_name,
-        "businessPort": biz_port,
-        "businessPid": clean_biz.get("pid"),
-        "businessLog": clean_biz.get("log"),
+        "module": first["module"],
+        "businessName": first["name"],
+        "businessPort": first["port"],
+        "businessPid": first["pid"],
+        "businessLog": first["log"],
+        "restartedModules": restarted,
         "requiredServices": required_status,
         "allRequiredOnline": all_req_ok,
     }
@@ -533,7 +617,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="spring-taybct 前后端服务精准重启")
     ap.add_argument("--backend-root", default="", help="后端项目根目录（cloud/single）")
     ap.add_argument("--scaffold", choices=["cloud", "single", ""], default="")
-    ap.add_argument("--module-dir", default="", help="cloud 下要重启的业务模块目录（默认 *-module-business）")
+    ap.add_argument("--module-dir", default="", help="cloud 下要重启的业务模块目录（默认 *-module-business；支持逗号分隔多个）")
+    ap.add_argument("--module-dirs", default="", help="cloud 下要重启的多个业务模块目录，逗号分隔（可混用相对项目根目录的相对路径）")
     ap.add_argument("--module-port", type=int, default=0, help="业务模块本地端口（默认读 application-dev.yml，business 默认 8106）")
     ap.add_argument("--frontend-root", default="", help="前端项目目录（可与后端分开传入）")
     ap.add_argument("--init-skill", default="", help="spring-taybct-init 技能目录（用于 frontend_info 探测）")

@@ -43,6 +43,18 @@ from resolve_templates import resolve_backend_templates  # noqa: E402
 from spec_to_model import build_model, render_ddl  # noqa: E402
 from db_config import discover_datasource  # noqa: E402
 from prepare_database import prepare_database, load_seed_map  # noqa: E402
+from module_manager import (  # noqa: E402
+    GENERIC_SPEC_STEMS,
+    ant_pkg_matches,
+    find_run_application,
+    infer_single_submodule_base_package,
+    java_package,
+    mapper_scan_patterns,
+    module_application,
+    module_key_from_dir,
+    yaml_get,
+    write_auto_configuration_imports,
+)
 
 
 def find_target_module(project_root: Path | None, scaffold: str, explicit: str) -> Path:
@@ -92,13 +104,20 @@ def expected_files(module: Path, model: dict, base_package: str) -> list[Path]:
     return out
 
 
-def check_app_scan_root(module: Path, base_package: str) -> tuple[bool, str]:
-    """确保基础包在启动类 @SpringBootApplication 默认扫描范围内。"""
+def check_app_scan_root(module: Path, base_package: str, project_root: Path | None = None, scaffold: str = "") -> tuple[bool, str]:
+    """确保基础包可被 Spring 装配。
+
+    - 模块内自带 @SpringBootApplication：检查 basePackage 是否在启动类默认扫描包内；
+    - 非启动子模块（single 新建业务 jar 子模块）：Controller/Service 由 mica-auto / AutoConfiguration.imports 装配，
+      但 Mapper 接口必须命中 run/RunApplication 的 @MapperScan 通配规则。
+    """
     import re
     java_root = module / "src/main/java"
     for app in java_root.rglob("*Application.java"):
         text = app.read_text(encoding="utf-8", errors="ignore")
-        if re.search(r"@SpringBootApplication\b", text) and "scanBasePackages" not in text:
+        if re.search(r"@SpringBootApplication\b", text):
+            if "scanBasePackages" in text:
+                break
             m = re.search(r"^package\s+([\w.]+)\s*;", text, re.M)
             if m:
                 pkg = m.group(1)
@@ -106,7 +125,21 @@ def check_app_scan_root(module: Path, base_package: str) -> tuple[bool, str]:
                     f"启动类 {app.name} 包为 {pkg}，basePackage={base_package}"
                     + ("在扫描范围内" if (base_package == pkg or base_package.startswith(pkg + ".")) else "不在默认扫描范围内，Controller/Service 不会被装配！")
                 )
-    return True, "已配置 scanBasePackages 或未识别到标准启动类，跳过包扫描检查"
+            break
+
+    # 非启动子模块（常见于 single 业务子模块）
+    run_app = find_run_application(project_root) if project_root else None
+    if run_app is not None:
+        run_text = run_app.read_text(encoding="utf-8", errors="ignore")
+        patterns = mapper_scan_patterns(run_text)
+        mapper_pkg = f"{base_package}.mapper"
+        if any(ant_pkg_matches(p, mapper_pkg) for p in patterns):
+            return True, f"非启动业务模块：组件经 mica-auto/AutoConfiguration.imports 装配；RunApplication @MapperScan {patterns} 覆盖 {mapper_pkg}"
+        return False, (
+            f"非启动业务模块 basePackage={base_package} 的 Mapper 包 {mapper_pkg} 未被 RunApplication 的 @MapperScan {patterns} 覆盖；"
+            "请先运行 module_manager.py ensure/split 自动补入 MapperScan，或调整 --base-package 到受扫描包下"
+        )
+    return True, "未识别到模块内启动类或 run/RunApplication，跳过包扫描检查（已配置 scanBasePackages 或自定义启动方式）"
 
 
 def main() -> int:
@@ -162,11 +195,17 @@ def main() -> int:
                 break
 
     base_package = args.base_package or detect_base_package(module)
+    if not base_package and project_root:
+        try:
+            base_package = infer_single_submodule_base_package(project_root, module)
+            print(f"[backend] 非启动子模块推导基础包: {base_package}")
+        except Exception as e:  # noqa: BLE001
+            print(f"[backend] 基础包自动推导失败: {e}")
     if not base_package:
         print(json.dumps({"ok": False, "stage": "base_package", "error": "无法自动探测基础包名，请用 --base-package 指定"}, ensure_ascii=False))
         return 2
 
-    scan_ok, scan_msg = check_app_scan_root(module, base_package)
+    scan_ok, scan_msg = check_app_scan_root(module, base_package, project_root, scaffold)
     print(f"[backend] 包扫描检查: {scan_msg}")
     if not scan_ok and not args.allow_outside_scan:
         print(json.dumps({"ok": False, "stage": "package_scan", "error": scan_msg}, ensure_ascii=False))
@@ -227,7 +266,8 @@ def main() -> int:
         proj_root = project_root or module
         sql_dir = Path(args.sql_dir).resolve() if args.sql_dir else (proj_root / "sql" / "business")
         sql_dir.mkdir(parents=True, exist_ok=True)
-        sql_stem = args.sql_name or Path(args.spec).stem
+        spec_stem = Path(args.spec).stem
+        sql_stem = args.sql_name or (module_key_from_dir(module.name) if spec_stem.lower() in GENERIC_SPEC_STEMS else spec_stem)
         sql_stem = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in sql_stem) or "business"
         project_sql_file = sql_dir / f"{sql_stem}_schema.sql"
         header = (
@@ -371,9 +411,20 @@ def main() -> int:
                 compile_ok = False
                 compile_log_tail = "未找到 mvn / gradlew，无法执行编译验证"
 
+    # 6.5 非启动业务子模块（single）：兜底合并 AutoConfiguration.imports，确保 Controller/Service 被 Spring 装配
+    auto_imports_file = ""
+    if not args.dry_run and module_application(module) is None:
+        auto_imports_file = write_auto_configuration_imports(module, [Path(f) for f in files])
+
     # 同步保存一份 last-model.json，供前端生成直接复用
     last_model = work_dir / "last-model.json"
     shutil.copyfile(model_json, last_model)
+
+    mod_service_name = ""
+    mod_app_yml = module / "src/main/resources/application.yml"
+    if mod_app_yml.is_file():
+        mod_service_name = str(yaml_get(mod_app_yml.read_text(encoding="utf-8"), ("spring", "application", "name"), "") or "")
+    effective_module_path = (f"/{mod_service_name}" if mod_service_name else "") if scaffold == "cloud" else ""
 
     db_ok = True if db_prep is None else bool(db_prep.get("ok"))
     summary = {
@@ -382,7 +433,10 @@ def main() -> int:
         "dbPrepare": db_prep,
         "scaffold": scaffold,
         "module": str(module),
+        "serviceName": mod_service_name if scaffold == "cloud" else "",
+        "modulePath": effective_module_path,
         "basePackage": base_package,
+        "autoConfigurationImports": auto_imports_file,
         "templates": str(templates),
         "templatesSource": tpl_source,
         "modelJson": str(model_json),
