@@ -294,7 +294,10 @@ def restart_cloud_backend(backend_root: Path, args) -> dict:
         return {"ok": False, "stage": "build_business", "error": build_msg}
     print(f"[restart] {build_msg}")
 
-    # 2. 确保 4 个必要服务在线（只补启动缺失的，不停已在运行的）
+    # 2. 确保 4 个必要服务在线（只补启动缺失的，不停已在运行的；--restart-gateway 时网关单独走重启流程）
+    restart_gw_flag = bool(getattr(args, "restart_gateway", False))
+    gw_mod_dir: Path | None = None
+    gw_port = 9102
     merged: list[dict] = []
     required_status: dict[str, dict] = {}
     for name, pattern, default_port in CLOUD_REQUIRED:
@@ -303,6 +306,10 @@ def restart_cloud_backend(backend_root: Path, args) -> dict:
             return {"ok": False, "stage": "locate_required", "error": f"未找到必要服务模块目录 pattern={pattern}"}
         st_entry = next((x for x in old_state if x.get("name") == name), None)
         port = int(st_entry.get("port") or default_port) if st_entry else default_port
+        if name == "gateway" and restart_gw_flag:
+            gw_mod_dir, gw_port = mod_dir, port
+            required_status[name] = {"port": port, "running": True, "action": "pending_restart"}
+            continue
         running = port_open(port) or (st_entry and pid_alive(int(st_entry.get("pid") or 0)))
         if running or args.dry_run:
             pid = int(st_entry["pid"]) if st_entry and pid_alive(int(st_entry.get("pid") or 0)) else 0
@@ -356,6 +363,8 @@ def restart_cloud_backend(backend_root: Path, args) -> dict:
         nm = str(x.get("name") or "")
         if nm in required_names and any(m["name"] == nm for m in merged):
             continue
+        if nm == "gateway" and restart_gw_flag:
+            continue
         if (pid and pid_alive(pid)) or (args.dry_run and pid == 0):
             if all(x.get("name") != m["name"] for m in merged):
                 merged.append(x)
@@ -401,6 +410,38 @@ def restart_cloud_backend(backend_root: Path, args) -> dict:
             "pid": clean_biz.get("pid"), "log": clean_biz.get("log"),
         })
 
+    # 4.5 网关路由 / OpenAPI 配置本次有更新时，重新构建并重启网关使新路由与文档聚合生效
+    if restart_gw_flag and gw_mod_dir is not None:
+        print("[restart] 网关配置已更新，正在重新构建 gateway ...")
+        gb_ok, gb_msg = build_module(backend_root, gw_mod_dir, offline=args.offline, dry_run=args.dry_run)
+        if not gb_ok:
+            return {"ok": False, "stage": "build_gateway", "error": f"网关重新构建失败: {gb_msg}", "restartedModules": restarted}
+        gw_pids: set[int] = set()
+        for x in old_state:
+            if x.get("name") == "gateway":
+                p0 = int(x.get("pid") or 0)
+                if p0 and pid_alive(p0):
+                    gw_pids.add(p0)
+        if not args.dry_run:
+            for p0 in pids_listening_on_port(gw_port):
+                if "java" in process_cmdline(p0).lower():
+                    gw_pids.add(p0)
+        for p0 in sorted(gw_pids):
+            print(f"[restart] 停止旧网关进程 pid={p0}")
+            if not args.dry_run:
+                terminate_pid(p0)
+        print(f"[restart] 启动网关 gateway（端口 {gw_port}）...")
+        gw_entry = launch_java(backend_root, "gateway", gw_mod_dir, gw_port, "cloud", dry_run=args.dry_run)
+        if not args.dry_run:
+            gw_ok_s, gw_err = wait_for_service(gw_entry, args.wait, gw_port)
+            if not gw_ok_s:
+                save_run_state(backend_root, [m for m in merged if m.get("name") != "gateway"])
+                return {"ok": False, "stage": "start_gateway", "error": f"网关重启失败: {gw_err}", "requiredServices": required_status, "restartedModules": restarted}
+        gw_clean = {k: v for k, v in (gw_entry or {}).items() if not k.startswith("_")}
+        merged = [m for m in merged if m.get("name") != "gateway"] + [gw_clean]
+        required_status["gateway"] = {"port": gw_port, "running": True, "action": "restarted"}
+        print(f"[restart] {gb_msg}")
+
     # 5. 写回 run.json 并复核 4 个必要服务端口仍在线
     if not args.dry_run:
         save_run_state(backend_root, merged)
@@ -418,6 +459,7 @@ def restart_cloud_backend(backend_root: Path, args) -> dict:
         "businessPid": first["pid"],
         "businessLog": first["log"],
         "restartedModules": restarted,
+        "gatewayRestarted": restart_gw_flag,
         "requiredServices": required_status,
         "allRequiredOnline": all_req_ok,
     }
@@ -620,6 +662,7 @@ def main() -> int:
     ap.add_argument("--module-dir", default="", help="cloud 下要重启的业务模块目录（默认 *-module-business；支持逗号分隔多个）")
     ap.add_argument("--module-dirs", default="", help="cloud 下要重启的多个业务模块目录，逗号分隔（可混用相对项目根目录的相对路径）")
     ap.add_argument("--module-port", type=int, default=0, help="业务模块本地端口（默认读 application-dev.yml，business 默认 8106）")
+    ap.add_argument("--restart-gateway", action="store_true", help="cloud 下重新构建并重启网关服务（本次新增/修改了网关路由或 knife4j OpenAPI 配置时必传，使新路由和文档生效）")
     ap.add_argument("--frontend-root", default="", help="前端项目目录（可与后端分开传入）")
     ap.add_argument("--init-skill", default="", help="spring-taybct-init 技能目录（用于 frontend_info 探测）")
     ap.add_argument("--only-frontend", action="store_true", help="只重启前端，不动后端")

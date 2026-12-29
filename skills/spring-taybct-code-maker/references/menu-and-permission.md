@@ -22,9 +22,11 @@ taybct 的“能看到菜单”和“能调用后端接口”是两套数据：
 - 用 `AntPathMatcher` 匹配 **`请求方法 + ":" + requestURI`**（支持 `{id}` 占位段，如 `DELETE:/v1/book/{id}` 可匹配 `DELETE:/v1/book/123`）。
 - **cloud 网关**：Spring Security 的鉴权过滤器链在网关路由 `StripPrefix` **之前**执行，因此网关看到的是 `StripPrefix` 之前的原始路径（浏览器 axios `baseURL=/api` 在本地 vite 代理里会被 rewrite 剥掉 `/api`）：
   - 例：前端 `modulePath = "/module-business"`，Controller 是 `@RequestMapping("/v1/book")` → 网关收到的路径是 `/module-business/v1/book/page` → **`url_perm` 应写 `POST:/module-business/v1/book/page`**（`menu_sql.py --scaffold cloud` 默认 `--url-prefix /module-business`）。
-  - **非默认模块（用户指定模块或按大类新建的 `module-erp` 等）必须显式传 `--url-prefix "<g.urlPrefix>"`**（例如 `/module-erp`），**不能依赖 `menu_sql.py` 默认的 `/module-business`**——否则 `url_perm` 会指向旧前缀，导致新模块真实请求路径未命中规则或新规则形同虚设。前端 `gen_frontend.py --module-path` 与这里 `--url-prefix` 始终传同一个外部前缀。
+  - **非默认模块（用户指定模块或按大类新建的 `module-erp` 等）必须显式传 `--url-prefix`**（例如 `/module-erp`），**不能依赖 `menu_sql.py` 默认的 `/module-business`**。cloud 的 `url_prefix` 取网关路由真实 `Path` 外部前缀（`module_manager.py` 的 `list`/`ensure`/`split` 会读网关路由回填 `g.urlPrefix`：新模块默认 `/module-<key>`；复用已有模块时可能不是 `/<服务名>`，例如 `module-system` 网关 `Path=/system/**` → 外部前缀为 `/system`）。前端 `gen_frontend.py --module-path` 与这里 `--url-prefix` 始终传同一个 `g.modulePath` / `g.urlPrefix`。
   - 若项目网关自定义了业务路由前缀（如 `/business/**`），前端 `modulePath` 也是 `/business`，则传 `--url-prefix /business` 保持一致。若网关配了 `RewritePath` 导致鉴权看到的是 `/api/...`，按 `AuthorizationManager` 实际看到的 `getURI().getPath()` 传 `--url-prefix`。
-- **single 单体**：`server.servlet.context-path` 默认 `/`，Controller 是 `/v1/book` → **`url_perm` 写 `POST:/v1/book/page`**（`--scaffold single` 默认 `url_prefix` 为空）。
+- **single 单体**：`server.servlet.context-path` 默认 `/`，此时 Controller 收到什么 URI，`url_perm` 就写什么路径：
+  - **放默认启动模块 `run` 的通用代码**：Controller 是 `/v1/book` → **`url_perm` 写 `POST:/v1/book/page`**（`--url-prefix ""` 或默认）。
+  - **放在 `modules` 下与 `module-system` 同级的新建/已有非 `run` 业务子模块**：按 `application-taybct.yml` 中 `taybct.serve.<key>.context-path` 请求前缀（框架原生的前缀兼容机制，如 `taybct-system` 配 `/system/`）。脚本对该类子模块默认 `context-path` 为 `"/module-<key>/"`，`gen_backend.py` 会把外部前缀同步写入新 Controller 类级 `@RequestMapping`（如 `/module-erp/v1/book`）。此时前端 `modulePath` 和 `--url-prefix` 都传执行清单的 `g.urlPrefix`（如 `/module-erp`，或直接传 Controller 解析出的完整前缀）。`menu_sql.py` 已实现**前缀防重复拼接**：Controller 的 `base_path` 已包含 `url_prefix` 时不会重复叠加，所以传 `--url-prefix "<g.urlPrefix>"` 或 `""` 都会生成 `POST:/module-erp/v1/book/page` 而不会变成 `/module-erp/module-erp/...`。
 
 ### `allow-when-no-match` 与 403 陷阱（红线须知）
 
@@ -60,7 +62,7 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/menu_sql.py \
   --route-name "<页面 defineOptions 的 name>" \
   --icon "ri:menu-line" \
   --scaffold <single|cloud> \
-  --url-prefix "<前端实际 modulePath；single 传 ''，cloud 默认模块传 /module-business，非默认/新建模块必须传该模块实际前缀如 /module-erp>" \
+  --url-prefix "<前端实际 modulePath：single run 组传 ''；single 非 run 子模块传 g.urlPrefix（如 /module-erp）；cloud 默认模块传 /module-business，非默认/新建模块传网关真实外部前缀>" \
   --controller "<目标模块/src/main/java/.../XxxController.java>" \
   --perm-group "<菜单中文名>" \
   --role-ids "ADMIN" \

@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -46,15 +47,42 @@ from prepare_database import prepare_database, load_seed_map  # noqa: E402
 from module_manager import (  # noqa: E402
     GENERIC_SPEC_STEMS,
     ant_pkg_matches,
+    ensure_cloud_gateway_config,
+    ensure_single_module_prefix,
     find_run_application,
     infer_single_submodule_base_package,
     java_package,
     mapper_scan_patterns,
     module_application,
     module_key_from_dir,
+    normalize_external_prefix,
     yaml_get,
     write_auto_configuration_imports,
 )
+
+
+def inject_controller_class_prefix(java_text: str, prefix: str) -> str:
+    """在 Controller 类级 @RequestMapping 字面前缀前拼接模块外部请求前缀（幂等）。"""
+    prefix = normalize_external_prefix(prefix)
+    if not prefix:
+        return java_text
+    m_cls = re.search(r"\bclass\s+\w+", java_text)
+    if not m_cls:
+        return java_text
+    head, tail = java_text[: m_cls.start()], java_text[m_cls.start():]
+
+    def _repl(m: re.Match) -> str:
+        cur = m.group("pathval")
+        if cur == prefix or cur.startswith(prefix + "/"):
+            return m.group(0)
+        new_path = (prefix + (cur if cur.startswith("/") else "/" + cur)) if cur else prefix
+        return m.group(0)[: m.start("pathval") - m.start(0)] + new_path + m.group(0)[m.end("pathval") - m.start(0):]
+
+    head_new = re.sub(
+        r'@RequestMapping\s*\(\s*(?:value\s*=\s*)?(?P<q>")(?P<pathval>[^"]*)"',
+        _repl, head, count=1,
+    )
+    return head_new + tail
 
 
 def find_target_module(project_root: Path | None, scaffold: str, explicit: str) -> Path:
@@ -171,6 +199,7 @@ def main() -> int:
     ap.add_argument("--apply-ddl", action="store_true", help="执行 CREATE TABLE IF NOT EXISTS 建表（绝不 DROP 已有表），默认读取后端数据库配置")
     ap.add_argument("--sql-dir", default="", help="建表 SQL 落盘目录（默认 <项目根>/sql/business），生成业务代码同时把表结构 SQL 作为正式文件写入项目")
     ap.add_argument("--sql-name", default="", help="建表 SQL 文件名前缀（默认取 --spec 文件名主干，生成 <sql-dir>/<名称>_schema.sql）")
+    ap.add_argument("--controller-prefix", default=None, help="可选：显式指定 Controller 类级 @RequestMapping 的外部请求前缀（single 非 run 模块默认自动读取/检查 application-taybct.yml 的 taybct.serve.*.context-path）")
     ap.add_argument("--seed", action="store_true", help="向表中插入业务测试数据（优先取 --seed-file，不足自动智能生成）")
     ap.add_argument("--seed-count", type=int, default=10, help="--seed 时每张表的目标测试数据条数（默认 10）")
     ap.add_argument("--seed-file", default="", help="AI 按业务需求编写的示例数据 JSON 路径（{\"表名\": [{字段: 值}]}）")
@@ -366,6 +395,38 @@ def main() -> int:
     files_txt.write_text("\n".join(files) + "\n", encoding="utf-8")
     print(f"[backend] 已渲染 {len(files)} 个文件")
 
+    # 4.5 请求前缀联动：single 非 run 子模块检查 application-taybct.yml 的 taybct.serve.*.context-path，
+    # 并把对应外部前缀写入生成的 Controller 类级 @RequestMapping（在排版与规则检查之前完成）
+    single_serve_info = None
+    is_single_sub = (scaffold == "single" and module.name != "run" and module_application(module) is None)
+    if is_single_sub and project_root:
+        default_ctx = ""
+        if args.controller_prefix is not None:
+            ext_arg = normalize_external_prefix(args.controller_prefix)
+            default_ctx = f"{ext_arg}/" if ext_arg else "/"
+        single_serve_info = ensure_single_module_prefix(
+            project_root, module_key_from_dir(module.name), module.name, "",
+            default_context_path=default_ctx, work_dir=work_dir, create=not args.dry_run, dry_run=args.dry_run,
+        )
+        eff_controller_prefix = (normalize_external_prefix(args.controller_prefix) if args.controller_prefix is not None else single_serve_info["externalPrefix"])
+        if single_serve_info.get("externalPrefix", "") != eff_controller_prefix and single_serve_info.get("ymlFile"):
+            print(f"[backend][WARN] 指定 --controller-prefix={eff_controller_prefix} 与 application-taybct.yml 现有 {single_serve_info.get('serveKey')} context-path={single_serve_info.get('contextPath')} 不一致，请确认配置是否需同步")
+    else:
+        eff_controller_prefix = normalize_external_prefix(args.controller_prefix) if args.controller_prefix else ""
+
+    if eff_controller_prefix:
+        changed_ctrl = 0
+        for f in files:
+            fp = Path(f)
+            if fp.name.endswith("Controller.java") and fp.is_file():
+                orig_c = fp.read_text(encoding="utf-8")
+                new_c = inject_controller_class_prefix(orig_c, eff_controller_prefix)
+                if new_c != orig_c:
+                    fp.write_text(new_c, encoding="utf-8")
+                    changed_ctrl += 1
+        if changed_ctrl:
+            print(f"[backend] 已为 {changed_ctrl} 个 Controller 同步模块请求前缀 {eff_controller_prefix}")
+
     # 5. 阿里规范排版
     cmd([sys.executable, str(maker_scripts / "format.py"), "--files", str(files_txt)], check=True)
 
@@ -425,6 +486,22 @@ def main() -> int:
     if mod_app_yml.is_file():
         mod_service_name = str(yaml_get(mod_app_yml.read_text(encoding="utf-8"), ("spring", "application", "name"), "") or "")
     effective_module_path = (f"/{mod_service_name}" if mod_service_name else "") if scaffold == "cloud" else ""
+    gateway_check = None
+    if scaffold == "cloud" and project_root and mod_service_name:
+        # 每生成模块检查网关路由与 OpenAPI 配置（幂等，已存在不动），并按网关真实路由 Path 回填外部前缀
+        doc_title = yaml_get(mod_app_yml.read_text(encoding="utf-8"), ("springdoc", "info", "title"), mod_service_name) if mod_app_yml.is_file() else mod_service_name
+        gw_res = ensure_cloud_gateway_config(project_root, mod_service_name, str(doc_title or mod_service_name), work_dir=work_dir, dry_run=args.dry_run)
+        effective_module_path = gw_res.get("routePrefixUsed") or effective_module_path
+        gateway_check = {
+            "gatewayChanged": gw_res.get("gatewayChanged"),
+            "route": gw_res.get("route"),
+            "openApi": {k: v for k, v in (gw_res.get("openApi") or {}).items() if k != "suggestedSnippet"},
+            "warnings": gw_res.get("warnings") or [],
+        }
+        for w in (gw_res.get("warnings") or []):
+            print(f"[backend][GW-WARN] {w}")
+    elif scaffold == "single":
+        effective_module_path = eff_controller_prefix
 
     db_ok = True if db_prep is None else bool(db_prep.get("ok"))
     summary = {
@@ -435,6 +512,9 @@ def main() -> int:
         "module": str(module),
         "serviceName": mod_service_name if scaffold == "cloud" else "",
         "modulePath": effective_module_path,
+        "controllerPrefix": eff_controller_prefix,
+        "contextPath": (single_serve_info or {}).get("contextPath", "/" if scaffold == "single" else ""),
+        "gatewayCheck": gateway_check,
         "basePackage": base_package,
         "autoConfigurationImports": auto_imports_file,
         "templates": str(templates),

@@ -81,9 +81,8 @@
 3. `vue-pure-admin-template/index.ftl` 残留 `name: "permission"` → 已改为 `name: "<Cls>List"`。
 4. `vue-pure-admin-template/hook.ftl` 导入 `@/api/<camel>` 与落盘 `api/<camel>/<camel>.ts` 不一致 → 已统一为 `@/api/<camel>/<camel>`。
 5. `modulePath`：`api.ftl` 默认是空字符串或 `"/"`，`gen_frontend.py` 统一替换为 `--module-path`：
-   - cloud 默认 `/module-business`（网关通常 `discovery.locator.enabled=true` 且 `lowerCaseServiceId=true` 可按服务名路由，同时项目网关 `application.yml` 也有 `/module-business/**` 显式路由 StripPrefix=1）。
-   - **按大类拆分或指定非 business 模块时，必须传该模块 `spring.application.name` 对应的前缀**（`module_manager.py split` 输出的 `g.modulePath`，如 `/module-erp`），不要依赖默认 `/module-business`。
-   - single 默认空字符串（前端请求 `/v1/<camel>/...` 直连/代理到 `9102`）。
+   - cloud 默认 `/module-business`（网关 `application.yml` 有 `/module-business/**` 显式路由 StripPrefix=1；部分模块有自定义外部前缀如 `/system`）。**按大类拆分或指定非 business 模块时，必须传 `module_manager.py split` 输出的 `g.modulePath`**（取自网关真实路由 `Path` 外部前缀，如 `/module-erp`），不要依赖默认 `/module-business`。
+   - single 默认空字符串（`run` 模块请求 `/v1/<camel>/...` 代理到 `9102`）；**新建或复用带 `taybct.serve` 前缀的非 `run` 子模块时必须传 `g.modulePath`**（如 `/module-erp`，与 Controller 映射前缀一致）。
    - **注意**：若网关 `application.yml` 或 Nacos 自定义了业务路由前缀（例如 `/business/**`），或前端 axios `baseURL` 已带 `/api`（网关有 `/api/**` RewritePath 转发），要核对现有 `src/api` 其它模块写法，用 `--module-path` 传准确值（例如 `/api/module-business` 或 `/business`），不要盲目依赖默认值。
 
 仍需 AI 在生成后人工复核并处理：

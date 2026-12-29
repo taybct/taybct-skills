@@ -38,22 +38,41 @@
 - **服务名与应用配置**：`spring.application.name` 设为 `module-<moduleKey>`（如 `module-erp`），`springdoc.info.title` 设为大类中文名；Nacos 地址、namespace、group、共享 `taybct-*.yml` 导入原样保留。`${spring.application.name}.yml` 在 Nacos 中是 `optional:` 导入，初期没有同名 Nacos 专属配置也能正常启动。
 - **端口唯一分配（防冲突）**：沿用 business 模板端口规律（dev/prod 同一组：`s` / `s+20000` / `s+30000`；test 组：`s+10000` / `s+40000` / `s+50000`，分别对应 `server.port`、`dubbo.protocol.port`、`dubbo.application.qos-port`），从已有模块最高端口往后探测，同时校验**全项目 yml 中未占用**且**宿主机当前可绑定**，保证不同新模块端口组互不相交。
 - **构建注册**：写入聚合父 `pom.xml` 的 `<modules>`（以及根 `pom.xml` 直接聚合叶子模块时的 `<modules>`），写入根 `settings.gradle` 的 `include`；保持新模块 `<parent>` 指向原聚合父 pom，`<groupId>`/`<version>` 与模板一致。
-- **网关路由**：网关本地 `application.yml` 中若有 `module-business` 显式路由块，紧邻其后幂等插入同风格的 `id: module-<moduleKey>`、`uri: lb://module-<moduleKey>`、`Path=/module-<moduleKey>/**`、`StripPrefix=1` 路由（若网关路由放在 Nacos `gateway.yml` 且显式路由覆盖了 locator，脚本会在 `warnings` 中提示，需同步在 Nacos `gateway.yml` 加同规则路由；开启 `discovery.locator` 且未禁用时可按服务名路由）。
-- **前端 `modulePath` / 权限 `urlPrefix`**：cloud 新模块统一为 `/<spring.application.name>`，即 `/module-<moduleKey>`（例如前端请求 `/module-erp/v1/purchaseOrder/page`，网关 StripPrefix=1 后转给 `module-erp` 服务的 `/v1/purchaseOrder/page`；`sys_permission.url_perm` 写 `POST:/module-erp/v1/purchaseOrder/page`）。
+- **每生成模块都检查网关路由配置与 OpenAPI 配置（新建和复用模块都会执行）**：
+  - **路由配置（`spring.cloud.gateway.*.routes`）**：检查网关 `application.yml` 中是否已有 `id == <serviceName>` 或 `uri == lb://<serviceName>` 的路由。
+    - 已有路由：沿用其 `Path` 的真实外部前缀（例如 `module-system` 网关路由是 `Path=/system/**`，则外部前缀是 `/system` 而非 `/module-system`），不篡改用户自定义前缀；若未配 `StripPrefix` 会给出告警提示。
+    - 缺失路由：幂等插入 `id: <serviceName>`、`uri: lb://<serviceName>`、`Path=/<前缀>/**`、`StripPrefix=1` 路由。优先紧跟 `module-business` 路由块插入；若项目网关本地没有 `module-business` 显式路由（如部分精简工程），自动插入到 `routes:` 列表末尾，不会再因找不到锚点而漏配；若文件尚未声明 `routes:`，会在 `spring.cloud.gateway.server.webflux` 下补建。
+  - **OpenAPI 聚合配置（`knife4j.gateway`）**：检查 `knife4j.gateway.*.service-config` 下是否有 `<serviceName>` 节点。缺失时按现有最大 `order + 1` 补齐 `order`、`group-name: "<大类中文名>"`、`context-path: /`；若该服务被误列入 `excluded-services` 会自动移除。若网关本地没有 `service-config`（配置在 Nacos `gateway.yml` 或非 discover 策略），不强行新建结构，而是给出警告并在工作目录落一份 `<serviceName>-openapi-snippet.yml` 供核对合入。同时校验 `knife4j.gateway.enabled`。
+  - **Nacos `gateway.yml` 覆盖检查（只读）**：检查项目 `_ini/nacos/nacos-config.zip` 内各分组的 `gateway.yml` 是否声明了非空 `routes` 列表或 `knife4j.gateway` 配置而未包含本模块（Spring 高优先级 list 属性会整体覆盖本地 yml 列表），如有覆盖风险会在 `warnings` 中明确指出，并在工作目录生成 `<serviceName>-nacos-gateway-patch.yml` 建议补丁供发布到 Nacos。
+  - **配置备份与幂等**：首次修改网关文件前自动备份到工作目录 `backup/`，重跑时已存在项原样保留、文件内容不变。
+- **前端 `modulePath` / 权限 `urlPrefix`**：默认等于网关路由的真实外部前缀（cloud 新模块为 `/<spring.application.name>` 即 `/module-<moduleKey>`）。例如前端请求 `/module-erp/v1/purchaseOrder/page`，网关 StripPrefix=1 后转给 `module-erp` 服务的 `/v1/purchaseOrder/page`；`sys_permission.url_perm` 写 `POST:/module-erp/v1/purchaseOrder/page`。
+- **网关重启联动**：只要本次检查改动过网关路由或 OpenAPI 配置，执行清单的 `gatewayChanged=true`、`restartGateway=true`，`restartCommandArgs` 中会自动带上 `--restart-gateway`（网关只有重新打包重启后才会加载新的路由表与 knife4j 聚合配置）。
 
 ## 3. single 新建子模块的行为（非独立进程 jar 子模块）
 
 single 只有一个后端进程 `run`，新建“业务模块”是 Maven/Gradle **非启动 jar 子模块**，不是另起一个端口的服务：
-- **目录位置**：自动识别项目模块容器目录（传统 `modules/`，或 3.5.x 重命名风格的 `<前缀>-modules/` 如 `demo-single-modules/`）。新目录形如 `module-erp` 或 `<前缀>-module-erp`。
+- **目录位置（严格与 `module-system` 同级）**：新建子模块固定放在 `module-system` 所在的 `modules` 容器目录下（字面 `modules/`，或项目 `<前缀>-modules/` 如 `spring-taybct-modules/`、`demo-single-modules/`），与 `module-system` 同一父目录。目录命名也跟随兄弟 `module-system` 风格：
+  - 容器里叫 `module-system`（如 `modules/module-system`）→ 新模块为 `modules/module-<moduleKey>`（如 `modules/module-erp`）；
+  - 容器里叫 `<前缀>-module-system`（如 `spring-taybct-modules/spring-taybct-module-system`）→ 新模块为 `spring-taybct-modules/spring-taybct-module-<moduleKey>`。
+  - 绝不会建在 `run/` 内部、项目根目录或 `module-system` 内部（代码内有同级断言）。
 - **基础包**：取 `RunApplication` 包去掉末尾 `.single` 后的父包 + `.module.<字母数字小写包段>`。例如 `RunApplication` 在 `com.example.demo.single` → 新模块 `basePackage` 为 `com.example.demo.module.erp`；传统包 `io.github.mangocrisp.spring.taybct.single` → `io.github.mangocrisp.spring.taybct.module.erp`。
 - **Spring 装配原理（已核实框架源码）**：框架通过 `mica-auto` 注解处理器在编译期把所有 `@RestController`/`@Service`/`@Component` 生成到 `META-INF/spring/.../AutoConfiguration.imports`，因此不需要把包放到 `RunApplication` 包下、也不需要新建 `@SpringBootApplication`。`gen_backend.py` 在非启动子模块还会**兜底写入并合并 `AutoConfiguration.imports`**，双保险保证 Controller/Service 被加载。
 - **MapperScan 必须匹配**：`RunApplication` 的 `@MapperScan` 若未覆盖 `<basePackage>.mapper`（例如只配了 `...single.**.mapper`），`module_manager.py` 会自动在 `@MapperScan` 数组中补入精确的 `<basePackage>.mapper` 并把原 `RunApplication.java` 备份到工作目录 `backup/`（不污染项目目录）。
 - **不复制 `bootstrap.yml`**：single 子模块共享单体主进程环境，复制模板的 `bootstrap.yml`（含 `spring.application.name: module-system` 等）会污染单体配置，因此只创建空的 `src/main/resources/mapper/` 目录和 pom/build 文件，绝不复制模板 `bootstrap.yml`。
-- **依赖与构建挂载**：以项目内非启动模块（优先 `module-scheduling` / `module-lf`）的 pom/build.gradle 为模板（其 `tool-launch` 传递依赖已含 `mybatis-plus`、`easyexcel`、`springdoc`、校验注解等），自动挂载到：
+- **依赖与构建挂载**：以项目内非启动模块（优先 `module-scheduling` / `module-lf`）的 pom/build.gradle 为模板（其 `tool-launch` 传递依赖已含 `mybatis-plus`、`easyexcel`、`springdoc`、校验注解等），目录名仍与 `module-system` 兄弟命名风格一致，自动挂载到：
   - `<模块容器>/pom.xml` 的 `<modules>` 与根 `pom.xml` 的 `<modules>`；
   - `run/pom.xml` 的 `<dependencies>`（带 `<version>${project.version}</version>`）；
   - `settings.gradle` 的 `include` 与 `run/build.gradle` 的 `api project(':<容器>:<模块目录>')`。
-- **访问路径**：single 没有网关，`modulePath` 和 `urlPrefix` 均为 `""`（前端和 `url_perm` 直连 `/v1/<camel>/...`），所有子模块共享 `9102` 后端端口，`restart_services.py` 重启一次 `run` 即加载全部子模块。
+- **请求前缀配置检查（每生成模块必查 `application-taybct.yml`）**：
+  - 框架原理：`module-system`、`module-scheduling` 等模块 Controller 用 `@RequestMapping("${taybct.serve.<key>.context-path}...")` 通过单体配置实现与网关路由一致的外部请求前缀（配置位于 `run/src/main/resources/application-taybct.yml` 的 `taybct.serve` 下，如 `taybct-system.context-path: "/system/"`）。
+  - 每次新建或复用 **single 非 `run` 业务模块**时，`module_manager.py` 会检查 `application-taybct.yml` 的 `taybct.serve` 下是否已有该模块条目（优先按 `service-id` 匹配目录/artifactId，其次按 serveKey `taybct-<moduleKey>` 匹配）：
+    - **已有条目**：保留原 `context-path` 不改（保证已上线接口路径稳定）。
+    - **缺失条目**：在 `taybct.serve` 下幂等插入 `<serveKey>:\n  context-path: "/module-<moduleKey>/"`（写前自动备份原 yml 到工作目录 `backup/`；默认外部前缀 `/module-<moduleKey>` 与 cloud 网关默认外部前缀一致，方便同一套前端跨架构使用）。检查逻辑为文本级缩进插入，保留原文件全部注释。
+  - **Controller 与前端、权限前缀三方一致**：`gen_backend.py` 对 single 非 `run` 子模块会自动读取上述 `context-path` 的外部前缀（如 `/module-erp`），把生成 Controller 的类级 `@RequestMapping("/v1/<camel>")` 在排版与规则检查前改写为 `@RequestMapping("/module-erp/v1/<camel>")`（可用 `--controller-prefix` 显式指定；若指定值与 yml 中已有前缀不一致会打印告警）。因此：
+    - 前端 `--module-path` 与 `url_perm` 前缀 `--url-prefix` 都等于该外部前缀（执行清单的 `g.modulePath`、`g.urlPrefix`，如 `/module-erp`；`context-path` 原值如 `/module-erp/` 记录在 `g.contextPath`）。
+    - `menu_sql.py` 已加防重复拼接保护：Controller 映射里已带 `/module-erp` 前缀时，即使传了 `--url-prefix /module-erp` 也不会生成 `/module-erp/module-erp/...`，不传或传 `""` 也正确。
+  - **`run` 默认模块例外**：放在 `run` 下的通用小需求不做前缀改写，Controller 仍为 `/v1/<camel>`，`modulePath` 和 `urlPrefix` 为 `""`；同样会做只读检查确认 `application-taybct.yml` 存在且 `taybct.serve` 可解析。
+  - 所有 single 子模块共享 `9102` 后端端口，`restart_services.py` 重启一次 `run` 即加载全部子模块及新前缀。
 
 ---
 
@@ -109,8 +128,9 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/module_manager.py split \
 ```
 
 成功后读取 `<工作目录>/module-split/module-execution-plan.json`（stdout 末尾也直接输出了同样 JSON），关注：
-- `modules[]`：每个模块批次一项，包含 `moduleKey`、`groupTitle`、`created`（是否本次新建）、`reused`（是否复用）、`moduleDir`、`moduleDirName`、`basePackage`、`serviceName`、`port`、`modulePath`、`urlPrefix`、`routePrefix`、`sqlName`、`specFile`、`seedFile`、`workDir`、`tables`。
-- `restartModuleDirs` 与 `restartCommandArgs`（cloud 为 `["--module-dirs", "dir1,dir2,..."]`）：阶段 5 重启直接复用，保证本次涉及的所有业务模块都被重启，而漏掉任何新建模块。
+- `modules[]`：每个模块批次一项，包含 `moduleKey`、`groupTitle`、`created`（是否本次新建）、`reused`（是否复用）、`moduleDir`、`moduleDirName`、`basePackage`、`serviceName`、`port`、`modulePath`、`urlPrefix`（cloud 取网关真实路由外部前缀；single 非 run 取 `taybct.serve` context-path 外部前缀，single `run` 为 `""`）、`contextPath`（single `application-taybct.yml` 中的 `context-path` 原值）、`serveKey`、`routePrefix`、`sqlName`、`specFile`、`seedFile`、`workDir`、`tables`。
+- `gatewayChanged` / `restartGateway`：cloud 本次是否有模块的路由或 OpenAPI 配置被补齐修改。
+- `restartModuleDirs` 与 `restartCommandArgs`（cloud 为 `["--module-dirs", "dir1,dir2,..."]`；若本次修改了网关配置则自动追加 `"--restart-gateway"`）：阶段 5 重启直接复用，保证本次涉及的所有业务模块（以及需要更新的网关）都被重启，而漏掉任何新建模块。
 - 不同组的 `workDir` 和 `sqlName` 已被脚本设计成互不相同，因此各组 `model.json`、`last-model.json`、`backupDir` 以及项目 `sql/business/<sqlName>_schema.sql` **绝不会互相覆盖**。分组与目标模块的映射保持 1 模块 = 1 生成批次（同模块的多个小类已被合并）。
 
 ### 4.3 逐模块批次生成后端（循环 `modules[]`）
@@ -127,6 +147,7 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_backend.py \
 ```
 
 - **建议先不加 `--verify` 跑完 CRUD 渲染，完成阶段 4 业务代码编写后再统一编译**：因为阶段 4 会在生成骨架上写业务逻辑，最后一次性编译/重启更省时。
+- **`gen_backend.py` 单模块直跑时同样执行前缀与网关检查**：即使不走 `split` 而手动给 `--module` 调 `gen_backend.py`，cloud 也会检查目标服务网关路由与 knife4j 配置（summary 返回 `gatewayCheck`，并按网关真实路由前缀回填 `modulePath`）；single 非 `run` 子模块也会检查/补齐 `application-taybct.yml` 前缀并注入 Controller 类级映射（summary 返回 `modulePath`、`contextPath`、`controllerPrefix`）。因此直跑时前端 `--module-path` 和权限 `--url-prefix` 以 `gen_backend` 返回的 `summary.modulePath` 为准最稳妥。
 - **各模块编译验证（小步快跑）**：
   - cloud 单模块：`mvn -B -DskipTests -pl <模块相对根路径> -am compile`（多模块也可合并为 `-pl modA,modB`）。
   - **single 特别注意**：新建子模块后必须额外验证 `run` 模块整体编译通过：`mvn -B -DskipTests -pl run -am compile`（在 single 后端根目录执行；Gradle 用 `./gradlew :run:compileJava`）。只编译子模块本身不能证明 `run` 依赖挂载正确。
@@ -143,7 +164,7 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
 ```
 
 - cloud 组：`<g.modulePath>` 为 `/module-erp` 这类值；若项目前端 axios `baseURL` 或网关前缀另有约定（参考 `templates-and-paths.md` 第 4 节核对其它 `src/api`），按实际调整。
-- single 组：`<g.modulePath>` 为空字符串，传 `--module-path ""`（脚本默认 single 也是空）。
+- single 组：按 `split` 执行清单给的 `<g.modulePath>` 传参——`run` 组为 `""`（传 `--module-path ""`）；新建或复用的非 `run` 子模块（配置了 `taybct.serve` 前缀）为 `/module-<key>` 或该模块原 `context-path` 前缀（如 `/module-erp`），**必须显式传 `--module-path "<g.modulePath>"`**，因为 `gen_frontend.py` 的 single 默认值是 `""`。
 - 前端 `src/api/<camel>` 与 `src/views/<camel>` 按表类名命名，不同业务域之间只要表类名不重复就不会互相冲突；如两个模块有同名表类，生成前在 `spec` 中调整表名/类名前缀，避免前端文件冲突。
 
 ### 4.5 逐模块编写业务规则并配置菜单与接口权限
@@ -159,18 +180,20 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
     --controller "<g.moduleDir 下该表的 XxxController.java>" \
     --role-ids "ADMIN" --project-root "<后端项目根>" ...
   ```
-  - cloud `<g.urlPrefix>` 即该组后端模块的外部服务前缀（默认 `/module-erp`），与前端 `modulePath` 一致；传错成 `/module-business` 会导致新模块接口在 `sys_permission` 里全部 403 或 404。
-  - single `<g.urlPrefix>` 为 `""`。
+  - cloud `<g.urlPrefix>` 即该组后端模块在网关的真实外部前缀（新模块默认 `/module-erp`，若复用的网关路由 `Path` 不同则取网关实际前缀），与前端 `modulePath` 一致；传错成 `/module-business` 会导致新模块接口在 `sys_permission` 里全部 403 或 404。
+  - single `<g.urlPrefix>`：对 `run` 组为 `""`（`POST:/v1/...`）；对配置了 `taybct.serve` 前缀的非 `run` 子模块为该模块外部前缀（如 `/module-erp`，`url_perm` 为 `POST:/module-erp/v1/...`），与 Controller 映射和前端 `modulePath` 完全一致。
 
 ### 4.6 重启服务（多模块）
-- **cloud**：把 `split` 输出的 `restartCommandArgs`（即 `--module-dirs <本次所有模块目录逗号拼接>`）传给 `restart_services.py`：
+- **cloud**：把 `split` 输出的 `restartCommandArgs`（`--module-dirs <本次所有模块目录逗号拼接>`，若本次网关路由/OpenAPI 有改动还包含 `--restart-gateway`）传给 `restart_services.py`：
   ```bash
   python <skill>/scripts/restart_services.py \
     --backend-root "<后端项目根>" \
     --module-dirs "<dir1,dir2,...>" \
+    --restart-gateway \
     --frontend-root "<前端项目根>"
   ```
-  脚本会用 Maven 一次 `-pl a,b -am package` 批量构建所有目标模块（失败不中断任何旧进程），确保 gateway/auth/module-system/admin-websocket 4 个必要服务在线，只精准重启列表内的目标模块，并保留 `run.json` 中其它未参与本次生成的业务模块进程。全部新模块端口就绪后才算成功。
+  - 脚本会用 Maven 一次 `-pl a,b -am package` 批量构建所有目标模块（失败不中断任何旧进程），确保 gateway/auth/module-system/admin-websocket 4 个必要服务在线，只精准重启列表内的目标模块，并保留 `run.json` 中其它未参与本次生成的业务模块进程。
+  - `--restart-gateway`（仅当 `restartCommandArgs` 带它、或确认本次改了网关配置时传）：在目标业务模块全部端口就绪后，重新构建网关 jar、停止旧网关进程并启动新网关等待端口就绪，使新插入的路由和 knife4j OpenAPI 聚合配置真正生效。若网关配置未变（`gatewayChanged=false`），无需重启网关。
 - **single**：正常调用 `restart_services.py --backend-root <后端根>`（不带 `--module-dir`），它会重启唯一的 `run` 进程并加载所有新子模块。
 
 ---
@@ -186,7 +209,9 @@ MSYS_NO_PATHCONV=1 python <skill>/scripts/gen_frontend.py \
 | 现象 | 原因与处理 |
 |---|---|
 | cloud 新建模块启动报 Dubbo 端口或 810x 端口占用 | 手动改过模块端口导致与别的服务冲突。运行 `module_manager.py list` 查看各模块端口，改冲突模块的 `application-*.yml` 中 `server.port` / `dubbo.protocol.port` / `dubbo.application.qos-port`（保持偏移关系） |
-| cloud 前端请求新模块 404 | ① 新模块未重启或未注册到 Nacos（看 `logs/run/<模块名>.log` 与 Nacos 服务列表）；② 前端 `modulePath` 与 `spring.application.name` 不一致；③ 网关把路由放进了 Nacos `gateway.yml` 且显式路由未含新模块（按 `module-splitting.md` 第 2 节补 Nacos 路由或启用 discovery locator） |
+| cloud 前端请求新模块 404 | ① 新模块未重启或未注册到 Nacos（看 `logs/run/<模块名>.log` 与 Nacos 服务列表）；② 前端 `modulePath` 与网关路由 `Path` 外部前缀不一致（以 `list`/`split` 返回的 `modulePath` 为准，不要手猜 `/<服务名>`）；③ 网关配置本次改过但没重启网关（检查路由/knife4j 变更后用 `--restart-gateway` 重启网关）；④ Nacos `gateway.yml` 覆盖了 `routes` 列表且未加新模块（按 `warnings` 提示合入 Nacos `gateway.yml` 后发布并刷新网关） |
 | single 新建子模块后接口 404（Mapper 注入报错或 Controller 未注册） | ① 没有重启 `run`；② `RunApplication` 的 `@MapperScan` 没覆盖新子模块 Mapper 包（运行 `module_manager.py ensure --module-key <key> --project-root <single根>` 自动补齐后重编译重启）；③ `run/pom.xml` 未加该子模块依赖（运行 `list` 看 `registeredInRunPom` 应为 true） |
+| single 前端调新子模块接口 404 或权限 403 | 新子模块请求前缀没对齐：确认模块在 `application-taybct.yml` 的 `taybct.serve.<key>.context-path`（默认 `/module-<key>/`），前端 `gen_frontend.py --module-path` 与 `menu_sql.py --url-prefix` 都传了执行清单的 `g.modulePath` / `g.urlPrefix`（`run` 组才是空字符串）；已生成旧 api 或旧权限时改前缀重生成并刷 Redis 权限缓存 |
+| knife4j 文档页看不到新模块接口分组 | 检查网关 `knife4j.gateway.*.service-config` 是否已含该 `serviceName`（脚本已自动补齐则确认网关已重启加载配置）、服务是否已在 Nacos 上线、或网关文档配置是否放在 Nacos `gateway.yml`（按 `<serviceName>-openapi-snippet.yml` 合入并发布） |
 | 各模块的 `model.json` 或建表 SQL 互相覆盖 | 手动循环调用时漏传了 `--work-dir` 或 `--sql-name`。务必按 `split` 输出的每组 `workDir` 与 `sqlName` 传参（或 `gen_backend.py` 已内置对通用 `spec.json` 文件名自动用模块 key 命名 SQL 的兜底） |
 | 前端接口调到了 `module-business` 而不是新模块 | `gen_frontend.py` 没传 `--module-path "<g.modulePath>"`，或传了 `cloud` 但没指定模块路径导致默认成 `/module-business`。按该组 `modulePath` 重新生成 api 文件（或改 `src/api/<camel>/<camel>.ts` 里的 `modulePath`） |
