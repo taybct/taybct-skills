@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""spring-taybct-all 子技能检查与按需安装工具。
+"""spring-taybct-manager 子技能检查与按需安装工具。
 
-仅管理 spring-taybct-all 整合的 5 个业务开发技能（不含 release 等范围外技能）：
+仅管理 spring-taybct-manager 整合的 5 个业务开发技能（不含 release 等范围外技能）：
   - spring-taybct-init
   - spring-taybct-code-maker
   - spring-taybct-MybatisX-maker
@@ -48,7 +48,7 @@ def default_user_skills_dir() -> Path:
 
 def default_backup_root() -> Path:
     # 放在技能扫描目录之外，避免备份目录被当成重复技能加载
-    return Path.home() / ".workbuddy" / "skill-backups" / "spring-taybct-all"
+    return Path.home() / ".workbuddy" / "skill-backups" / "spring-taybct-manager"
 
 
 def find_skill(name: str, target_dir: Path, project_dir: Path = None):
@@ -98,7 +98,7 @@ def check_skills(target_dir: Path, project_dir: Path) -> dict:
 
 
 def print_check(report: dict) -> None:
-    print("spring-taybct-all 业务开发子技能检查（用户目录: {}）".format(report["target_dir"]))
+    print("spring-taybct-manager 业务开发子技能检查（用户目录: {}）".format(report["target_dir"]))
     for item in report["skills"]:
         mark = "OK" if item["installed"] else "MISSING"
         loc = " [{}] {}".format(item["scope"], item["path"]) if item["installed"] else " 未安装 -> 期望位置 {}".format(item["path"])
@@ -200,7 +200,7 @@ def install_skills(to_install, target_dir: Path, repo_url: str, ref: str, force:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="spring-taybct-all 子技能检查与按需安装工具（仅含 5 个业务开发技能）")
+    parser = argparse.ArgumentParser(description="spring-taybct-manager 子技能检查与按需安装工具（仅含 5 个业务开发技能）")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--check", action="store_true", help="只读检查子技能安装状态（默认动作）")
     group.add_argument("--list", action="store_true", help="列出本聚合技能管理的 5 个子技能")
@@ -221,7 +221,7 @@ def main() -> int:
         if args.json:
             print(json.dumps(data, ensure_ascii=False, indent=2))
         else:
-            print("spring-taybct-all 管理的 5 个业务开发子技能：")
+            print("spring-taybct-manager 管理的 5 个业务开发子技能：")
             for item in data:
                 print("  - {}: {}".format(item["name"], item["description"]))
         return 0

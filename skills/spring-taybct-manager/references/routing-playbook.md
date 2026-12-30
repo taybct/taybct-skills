@@ -1,4 +1,4 @@
-# spring-taybct-all 路由与衔接手册
+# spring-taybct-manager 路由与衔接手册
 
 本文件在需要处理多阶段串联、复杂意图判断或子技能安装异常时按需读取。子技能的具体执行细节始终以各子技能自己的 `SKILL.md` 为准。
 
