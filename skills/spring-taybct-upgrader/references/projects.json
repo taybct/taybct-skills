@@ -18,7 +18,12 @@
         "metadataUrl": "https://repo1.maven.org/maven2/io/github/taybct/spring-taybct-cloud-archetype/maven-metadata.xml",
         "fallbackVersion": "3.5.7"
       },
-      "defaultModules": ["gateway", "auth", "module-system", "admin-websocket"]
+      "defaultModules": [
+        "gateway",
+        "auth",
+        "module-system",
+        "admin-websocket"
+      ]
     },
     {
       "id": "single",
@@ -36,12 +41,76 @@
         "metadataUrl": "https://repo1.maven.org/maven2/io/github/taybct/spring-taybct-single-archetype/maven-metadata.xml",
         "fallbackVersion": "3.5.7"
       },
-      "defaultModules": ["run"]
+      "defaultModules": [
+        "run"
+      ]
     }
   ],
   "protected": {
-    "keyFileNames": ["jwt.jks", "rsa.jks", "sm2.jks", "sm3.key", "sm4.key"],
-    "dbExtensions": [".db", ".sqlite", ".sqlite3"],
-    "baseBranches": ["main", "master", "cloud", "single", "dev", "develop"]
+    "keyFileNames": [
+      "jwt.jks",
+      "rsa.jks",
+      "sm2.jks",
+      "sm3.key",
+      "sm4.key"
+    ],
+    "dbExtensions": [
+      ".db",
+      ".sqlite",
+      ".sqlite3"
+    ],
+    "baseBranches": [
+      "main",
+      "master",
+      "cloud",
+      "single",
+      "dev",
+      "develop"
+    ]
+  },
+  "frontends": {
+    "gx-web-monorepo-template": {
+      "name": "gx-web-monorepo-template",
+      "label": "gx-web-monorepo-template（taybct monorepo 前端底座）",
+      "repoUrl": "https://gitee.com/taybct/gx-web-monorepo-template",
+      "gitUrl": "https://gitee.com/taybct/gx-web-monorepo-template.git",
+      "owner": "taybct",
+      "repo": "gx-web-monorepo-template",
+      "defaultBranch": "main",
+      "keyBranches": [
+        "main"
+      ],
+      "originFile": ".template-origin",
+      "preferTags": true,
+      "verifyScripts": [
+        "web:ts-check",
+        "web:build"
+      ],
+      "note": "私有仓库（匿名 API 可能 404），优先用本机 git 凭据或 TAYBCT_FRONTEND_TOKEN；官方 architecture.md 规定以 tag 为正式升级单位，下游以 .template-origin 记录基线"
+    },
+    "vue-pure-admin": {
+      "name": "vue-pure-admin",
+      "label": "vue-pure-admin（mangocrisp 适配版）",
+      "repoUrl": "https://gitee.com/mangocrisp/vue-pure-admin",
+      "gitUrl": "https://gitee.com/mangocrisp/vue-pure-admin.git",
+      "owner": "mangocrisp",
+      "repo": "vue-pure-admin",
+      "defaultBranch": "main",
+      "keyBranches": [
+        "main",
+        "dev",
+        "spring-taybct"
+      ],
+      "releaseTagRegex": "^taybct-",
+      "upstreamTagRegex": "^v?\\d+\\.\\d+",
+      "preferTags": true,
+      "verifyScripts": [
+        "build"
+      ],
+      "note": "taybct-* tag / Gitee Release 才是适配 taybct 的版本；v* tag 为上游官方 pure-admin 版本（不默认推荐）。分支新旧必须按提交时间与祖先关系判断，不能看分支名猜",
+      "informationalScripts": [
+        "typecheck"
+      ]
+    }
   }
 }

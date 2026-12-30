@@ -17,7 +17,7 @@ taybct 的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能
 | [spring-taybct-MybatisX-maker](./skills/spring-taybct-MybatisX-maker/SKILL.md) | 按项目内 MyBatisX 模板（Controller-Service-Mapper-MP3，已固化 12 条规则）从数据库表生成整套后端 CRUD 代码（domain、controller、service 接口/实现、mapper 接口/XML、Add/Update/QueryDTO、QueryBody、POI 导入/导出，共 12 个文件）；自动执行阿里巴巴 Java 规范排版与 12 条规则检查，再由 AI 按复核清单逐项复核、修复并完成编译验证 | 用 MyBatisX 生成代码 / 按模板生成 CRUD / 生成 t_xxx 的 domain、controller、service、mapper、DTO / 生成后按阿里规范排版并检查 / 指定表重建后端代码 | `skills/spring-taybct-MybatisX-maker/` |
 | [spring-taybct-packaging-tool](./skills/spring-taybct-packaging-tool/SKILL.md) | Spring Boot / TayBct 项目打包与交付：询问项目路径，双构建默认 Gradle、复用已有打包配置或按分支规约补齐；询问是否将源码打进可执行 jar 与 resources 排除项、是否打包前端（选是再按 `config.json` 等配置选择打包配置，前端 dist+zip 与 jar 一起交付）；手动部署时再询问是否交付 `*-sources.jar`；按手动/Docker/自定义包仓库/自定义方式交付，并始终生成完整部署方案文档（环境、中间件、启动脚本、前端部署方案与注意事项） | 打包项目 / 打 jar 包 / 打包前端 / config.json 打包配置 / 前端 dist / 构建产物 / 排除 resources 文件 / 手动部署 / 发送到 Docker 或自定义包仓库 / 生成部署文档 | `skills/spring-taybct-packaging-tool/` |
 | [spring-taybct-release](./skills/spring-taybct-release/SKILL.md) | taybct 框架版本发布（tools → cloud / single）：先问发布模式——仅本地测试（版本同步、本地安装、archetype 与示例验证，不推远端/不上 Central/不写日志）或正式发线上（Maven 中央仓库上传与校验、archetype 发布、tag 与多平台 Release、博客发布日志）；分支收口后必过开源协议与 JavaDoc 两道门禁（复用 license-compliance / java-doc-checker），线上发布收尾清理分支规约临时分支并切回 dev / cloud / single | 发版 / 本地发布 / 本地测试 / 升版本号 / 发布到 Maven 中央仓库 / 打 tag 与写 Release 发布日志 / 更新博客发布日志 | `skills/spring-taybct-release/` |
-| [spring-taybct-upgrader](./skills/spring-taybct-upgrader/SKILL.md) | 升级已有的 spring-taybct cloud / single 项目到新版框架：覆盖 git 克隆与 Maven archetype 两种来源，提供「git 上游 tag 合并」「双版本 archetype 同坐标三方合并」「生成新版干净项目迁移」三条路线；补齐 `taybct.py upgrade` 管不到的模板工程文件演进与跨线半自动升级；SQL 与 Nacos 变更先出差异清单、确认后执行；全程新建分支隔离并完成 init/run/verify 验证闭环 | 升级 taybct 项目 / cloud/single 升到新版本 / taybct 框架版本更新 / archetype 生成的项目升级框架 / 合并 spring-taybct 新版模板 | `skills/spring-taybct-upgrader/` |
+| [spring-taybct-upgrader](./skills/spring-taybct-upgrader/SKILL.md) | 升级已有的 spring-taybct cloud / single 项目到新版框架：覆盖 git 克隆与 Maven archetype 两种来源，提供「git 上游 tag 合并」「双版本 archetype 同坐标三方合并」「生成新版干净项目迁移」三条路线；补齐 `taybct.py upgrade` 管不到的模板工程文件演进与跨线半自动升级；SQL 与 Nacos 变更先出差异清单、确认后执行；可选同步升级前端底座（先询问，自动识别或二选一确认 gx-web-monorepo-template / vue-pure-admin，按 Gitee Release 与分支最新状态选目标合并）；全程新建分支隔离并完成验证闭环 | 升级 taybct 项目 / cloud/single 升到新版本 / taybct 框架版本更新 / archetype 生成的项目升级框架 / 合并 spring-taybct 新版模板 / 同步升级前端底座 | `skills/spring-taybct-upgrader/` |
 
 > 每个技能目录下的 `SKILL.md` 是唯一入口：YAML front matter 中的 `name` 与 `description` 决定技能的加载与触发；`references/` 按需读取，`scripts/` 为可执行脚本，`assets/` 为模板资源。
 
@@ -142,19 +142,24 @@ taybct-skills/
     │       ├── releases-and-blog.md        # 发布日志、tag、Release API、博客
     │       └── troubleshooting.md          # 已知坑与排查
     └── spring-taybct-upgrader/
-        ├── SKILL.md                # 技能入口（8 条红线、git / archetype 三条升级路线、验证闭环）
+        ├── SKILL.md                # 技能入口（10 条红线、git / archetype 后端升级路线、前端底座同步升级与验证闭环）
         ├── scripts/
-        │   ├── upg_common.py           # 公共工具（pom 解析、文件遍历排除规则、输出规范）
+        │   ├── upg_common.py           # 后端公共工具（pom 解析、文件遍历排除规则、输出规范）
         │   ├── inspect_project.py      # 只读探测来源模式、当前版本、坐标/包名、git 状态
         │   ├── release_meta.py         # 查询远端 tag / Maven Central 版本，拉取并合并官方 changelog
         │   ├── prepare_branch.py       # 建升级分支、可选 init-git、同步远端基线、配置 upstream 合并 tag
         │   ├── generate_pair.py        # 按项目同坐标生成旧/新 archetype 参照工程
-        │   ├── three_way_apply.py      # 三方合并模板差异（保护密钥/.db、写前备份、拒绝主干直写）
+        │   ├── three_way_apply.py      # 三方合并模板差异（backend/frontend 双预设，保护密钥/.env.local、写前备份）
         │   ├── migration_diff.py       # 汇总迁移项、SQL 与 nacos-config.zip 差异清单
-        │   └── apply_confirmed.py      # 用户确认后执行 Nacos 配置发布（带备份）与 SQL 迁移
+        │   ├── apply_confirmed.py      # 用户确认后执行 Nacos 配置发布（带备份）与 SQL 迁移
+        │   ├── fe_common.py            # 前端公共模块（上游缓存仓库、token 脱敏、blob 哈希基线匹配、快照导出）
+        │   ├── inspect_frontend_base.py # 只读识别前端底座类型（证据打分，无法判断时给出二选一选项）
+        │   ├── frontend_release.py     # 分析前端底座 Gitee Release / tag / 分支新旧状态与基线差异
+        │   └── upgrade_frontend.py     # 执行前端底座升级（git-merge 或快照三方合并，安装与构建验证）
         └── references/
-            ├── projects.json           # cloud/single 仓库、archetype 坐标与受保护文件注册表
-            └── migration-playbook.md   # 跨线手工校准、tag 快照导出、冲突处理与回滚手册
+            ├── projects.json           # cloud/single 与两个前端底座的注册表、验证脚本与保护规则
+            ├── migration-playbook.md   # 跨线手工校准、tag 快照导出、冲突处理与回滚手册
+            └── frontend-base-upgrade.md # 前端底座官方约定、Release/分支判断、pnpm 版本差异与冲突细则
 ```
 
 ## 安装与使用

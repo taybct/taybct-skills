@@ -31,6 +31,38 @@ from upg_common import (
 )
 
 
+LOCKFILE_NAMES = {"pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb"}
+FE_SKIP_DIR_NAMES = {"node_modules", "dist", ".git", ".turbo", ".cache", ".vite", "coverage", ".taybct", "logs"}
+
+
+def is_lockfile(rel_posix):
+    return rel_posix.replace("\\", "/").rsplit("/", 1)[-1] in LOCKFILE_NAMES
+
+
+def is_env_local(rel_posix):
+    name = rel_posix.replace("\\", "/").rsplit("/", 1)[-1]
+    return name.startswith(".env") and name.endswith(".local")
+
+
+def walk_frontend_files(root):
+    """前端模板遍历：跳过 node_modules/dist/.turbo 等产物，但保留源码 build/ 与 assets/ 目录。"""
+    import os
+    result = {}
+    root = Path(root)
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel_dir = Path(dirpath).relative_to(root).as_posix()
+        dirnames[:] = [
+            d for d in dirnames
+            if d not in FE_SKIP_DIR_NAMES and not (rel_dir in (".", "") and d == ".idea")
+        ]
+        for fn in filenames:
+            rel = fn if rel_dir in (".", "") else rel_dir + "/" + fn
+            if fn in (".DS_Store", "Thumbs.db") or fn.endswith((".pyc", ".log")):
+                continue
+            result[rel] = Path(dirpath) / fn
+    return result
+
+
 def read_bytes(p):
     return Path(p).read_bytes() if p and Path(p).is_file() else None
 
@@ -80,6 +112,8 @@ def main():
     ap.add_argument("--backup-dir", help="自定义备份目录（默认 <项目>/.taybct/backup/upgrader-<时间戳>）")
     ap.add_argument("--report-dir", help="冲突 sidecar 报告目录（默认 <项目>/.taybct/upgrade-report）")
     ap.add_argument("--force-branch", action="store_true", help="允许在主干分支或存在重叠未提交改动时强行写入（须用户明确同意）")
+    ap.add_argument("--preset", choices=["backend", "frontend"], default="backend",
+                    help="预设模式：backend（默认，后端模板）或 frontend（前端底座：保留 build/ 目录、特殊处理 lockfile 与 .env.local）")
     ap.add_argument("--yes", action="store_true", help="真正写入项目（默认只预演）")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
@@ -99,9 +133,11 @@ def main():
         report_root = Path(args.report_dir).resolve() if args.report_dir else project_root / ".taybct" / "upgrade-report"
         sidecar_root = report_root / "sidecar"
 
-        files_a = walk_rel_files(old_root)
-        files_b = walk_rel_files(new_root)
-        files_u = walk_rel_files(project_root)
+        is_fe = args.preset == "frontend"
+        walker = walk_frontend_files if is_fe else walk_rel_files
+        files_a = walker(old_root)
+        files_b = walker(new_root)
+        files_u = walker(project_root)
         all_rels = sorted(set(files_a.keys()) | set(files_b.keys()))
 
         branch = ""
@@ -128,6 +164,31 @@ def main():
 
             if is_key_file(rel):
                 items.append({"file": rel, "status": "protected-key", "note": "密钥/证书文件受保护，永不覆盖"})
+                continue
+            if is_fe and is_env_local(rel):
+                items.append({"file": rel, "status": "protected-env-local", "note": "本地环境变量覆盖文件（.env.*.local）受保护，永不覆盖"})
+                continue
+            if is_fe and is_lockfile(rel):
+                # lockfile 绝不走文本冲突合并，避免 <<<<<<< 破坏 YAML/JSON；采用上游版本，后续 pnpm install 重新校准
+                if not in_b:
+                    status = "delete" if (u_exists and uu == ua) else ("already-absent" if not u_exists else "delete-conflict")
+                    if status == "delete":
+                        do_delete = True
+                    elif status == "delete-conflict":
+                        conflict_kind = "delete-conflict"
+                        note = "上游移除了 lockfile，但本地有修改：保留不删，请确认包管理器策略"
+                elif uu == ub:
+                    status = "same"
+                else:
+                    status = "lockfile-update" if in_a else "add"
+                    content_to_write = ub
+                    note = "lockfile 直接采用上游版本（已备份本地旧版），合并后需执行包管理器 install 按 package.json 重新生成校准"
+                item = {"file": rel, "status": status}
+                if note:
+                    item["note"] = note
+                items.append(item)
+                if do_delete or content_to_write is not None:
+                    planned_write_rels.add(rel)
                 continue
             if is_db_file(rel):
                 if (ua != ub):
@@ -287,18 +348,32 @@ def main():
         if conflicts:
             out["ok"] = False
             out["needsConflictResolution"] = True
-            out["nextSteps"] = [
-                "在项目根搜索冲突标记：grep -rn '<<<<<<<' --include='*'（排除 .taybct）",
-                "逐个解决冲突后删除标记；add-conflict / binary-conflict 对照 sidecarRoot 下的新版文件合并",
-                "处理完所有冲突后，再执行 python taybct.py upgrade --to <目标> 与后续验证",
-            ]
+            if is_fe:
+                out["nextSteps"] = [
+                    "在项目根搜索冲突标记（排除 node_modules 与 .taybct），逐个解决并删除 <<<<<<< 标记",
+                    "重点核对 .env* 的后端接口地址/端口、.npmrc 私有 registry token 不被模板默认值覆盖；业务页面冲突优先保留业务逻辑",
+                    "add-conflict / binary-conflict 对照 sidecarRoot 下的新版文件合并",
+                    "冲突全部解决后执行包管理器 install（如 pnpm install）刷新 lockfile，再执行类型检查与 build 验证",
+                ]
+            else:
+                out["nextSteps"] = [
+                    "在项目根搜索冲突标记：grep -rn '<<<<<<<' --include='*'（排除 .taybct）",
+                    "逐个解决冲突后删除标记；add-conflict / binary-conflict 对照 sidecarRoot 下的新版文件合并",
+                    "处理完所有冲突后，再执行 python taybct.py upgrade --to <目标> 与后续验证",
+                ]
             emit(out, as_json=True)
             return 2
 
-        out["nextSteps"] = [
-            "执行 python check-version-sync.py 与 python taybct.py upgrade --to <目标版本>（校准 spec 与 BOM 版本元数据）",
-            "执行 python taybct.py doctor 与构建验证",
-        ]
+        out["nextSteps"] = (
+            [
+                "执行包管理器 install（如 pnpm install）安装新依赖并校准 lockfile",
+                "执行类型检查（如 pnpm web:ts-check / pnpm typecheck）与生产构建（如 pnpm web:build / pnpm build）验证",
+                "对照上游 AGENTS.md/AGENT.md 与基线到新目标的 git log（尤其 BREAKING CHANGE）检查业务页面是否需要适配新范式",
+            ] if is_fe else [
+                "执行 python check-version-sync.py 与 python taybct.py upgrade --to <目标版本>（校准 spec 与 BOM 版本元数据）",
+                "执行 python taybct.py doctor 与构建验证",
+            ]
+        )
         emit(out, as_json=True)
         return 0
     except Exception as exc:
