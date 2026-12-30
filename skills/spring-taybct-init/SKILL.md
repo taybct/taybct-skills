@@ -1,6 +1,6 @@
 ---
 name: spring-taybct-init
-description: 初始化 spring-taybct 项目并完成本地开发闭环（init → run → verify）：检查并按需安装 Docker、JDK 21、Python、Git、Maven、Node 等环境；Docker 就绪后顺序探测并配置国内镜像加速源（registry-mirrors）；让用户选择项目类型（当前 cloud 微服务 / single 单体，后续可扩展）、源码来源（Gitee 克隆保留更新源，或 Maven archetype 生成更干净的项目）、框架版本（默认最新，可选历史版本如 3.5.5：git 模式检出对应 tag，archetype 模式使用对应版本 archetype）以及前端来源（从私有前端模板仓库用 token 拉取，或已有本地前端文件夹，或暂不启用）；拉取前端后检查 nvm 及 Node/npm/pnpm/yarn 等前端环境，未安装 nvm 时优先安装 nvm 并通过 nvm 安装项目所需 Node 版本与包管理器；全程记录 AI 操作留痕（基线环境 + AI 安装的组件、写入的配置、创建的目录、启动的中间件、init 生成/修改的配置文件），区分用户原有环境与 AI 新增内容，供后续删除项目/还原环境时作为依据；然后执行 init、run、verify 并启动前端交用户验证。当用户说“初始化 taybct 项目”“本地启动 cloud/single”“用 spring-taybct-init”“从零搭 taybct 环境并跑起来”“帮我装 Docker/Java 再初始化项目”“用 3.5.5 版本初始化”“拉取前端模板仓库”“删除 taybct 项目并还原环境”时使用。不适用于普通 Spring Boot 脚手架（用 spring-boot-maven-archetype）、taybct 发版（用 spring-taybct-release）或许可证合规（用 license-compliance）。
+description: 初始化 spring-taybct 项目并完成本地开发闭环（init → run → verify）：检查并按需安装 Docker、JDK 21、Python、Git、Maven、Node 等环境；Docker 就绪后顺序探测并配置国内镜像加速源（registry-mirrors）；让用户选择项目类型（当前 cloud 微服务 / single 单体，后续可扩展）、源码来源（Gitee 克隆保留更新源，或 Maven archetype 生成更干净的项目）、框架版本（默认最新，可选历史版本如 3.5.5：git 模式检出对应 tag，archetype 模式使用对应版本 archetype）以及前端来源（从私有前端模板仓库用 token 拉取，或已有本地前端文件夹，或暂不启用）；拉取前端后检查 nvm 及 Node/npm/pnpm/yarn 等前端环境，未安装 nvm 时优先安装 nvm 并通过 nvm 安装项目所需 Node 版本与包管理器；全程记录 AI 操作留痕（基线环境 + AI 安装的组件、写入的配置、创建的目录、启动的中间件、init 生成/修改的配置文件），区分用户原有环境与 AI 新增内容，供后续删除项目/还原环境时作为依据；然后执行 init、run、verify 并启动前端交用户验证。当用户说“初始化 taybct 项目”“本地启动 cloud/single”“用 spring-taybct-init”“从零搭 taybct 环境并跑起来”“帮我装 Docker/Java 再初始化项目”“用 3.5.5 版本初始化”“拉取前端模板仓库”“查看 init 环境安装留痕台账”时使用。不适用于普通 Spring Boot 脚手架（用 spring-boot-maven-archetype）、taybct 发版（用 spring-taybct-release）、许可证合规（用 license-compliance）以及删除/卸载 init 安装的项目并清理还原 AI 环境与配置（用 spring-taybct-uninstaller）。
 agent_created: true
 ---
 
@@ -11,7 +11,7 @@ agent_created: true
 ## 适用范围
 
 - **适用**：`spring-taybct` 的 `cloud`（微服务）与 `single`（单体）项目的本地初始化、启动、验证；从零安装 Docker / JDK 21 等环境并配置 Docker 国内镜像加速源；从 Gitee 克隆或 Maven archetype 生成项目；用 token 拉取私有前端模板仓库或接入本地前端文件夹，并检查 Node/npm/pnpm/yarn 等前端环境。
-- **不适用**：taybct 框架发版（用 `spring-taybct-release`）；普通 Spring Boot 工程（用 `spring-boot-maven-archetype`）；许可证合规（用 `license-compliance`）。
+- **不适用**：taybct 框架发版（用 `spring-taybct-release`）；普通 Spring Boot 工程（用 `spring-boot-maven-archetype`）；许可证合规（用 `license-compliance`）；删除/卸载本项目并清理还原 AI 安装的环境与配置（用 `spring-taybct-uninstaller`）。
 - 支持的项目类型由 `references/projects.json` 注册表决定；**后续新增待补充项目只需往注册表追加条目**（见文末「新增待补充项目」）。当前仅 `cloud`、`single`。
 - 文中 `<skill>` 指本技能目录（如 `~/.workbuddy/skills/spring-taybct-init` 或 `skills/spring-taybct-init`），`python` 指可用的 Python 3.9+ 命令（Windows 也可能是 `py -3`）。
 
@@ -225,7 +225,7 @@ python taybct.py verify
   python <skill>/scripts/ai_record.py show --record <record_id>
   python <skill>/scripts/ai_record.py cleanup-plan --record <record_id>   # 只输出建议步骤，不自动删除
   ```
-  清理/还原只能按 `cleanup-plan` 只处理 AI 创建的内容，保留 `pre_existing_protected` 中的原有环境与配置；执行任何删除命令前必须先征得用户确认。
+  清理/还原只能按 `cleanup-plan` 只处理 AI 创建的内容，保留 `pre_existing_protected` 中的原有环境与配置；执行任何删除命令前必须先征得用户确认。**若用户要真正删除/卸载项目并清理 AI 安装的环境与配置（而不只是看建议清单），优先分发/使用 `spring-taybct-uninstaller` 技能**，它会直接读取本台账、先出只读计划并在用户确认范围后安全执行。
 - 后续升级：git 模式默认分支在项目根 `git fetch origin && git pull`；若创建时选了历史版本（detached HEAD tag），升级用 `git fetch origin --tags && git checkout <新版本 tag>`（或先 `git checkout -b <分支>` 再合并），然后重跑 `python taybct.py init`（幂等）、`run`、`verify`；archetype 模式用新版 archetype 生成新项目并按 `spec/changelog.json` 迁移。
 
 ## 操作留痕与删除/还原依据（`ai_record.py`）
@@ -238,7 +238,7 @@ python taybct.py verify
   - 事件（`events`）：`env`（AI 安装的 java/docker/nvm/Node/包管理器等，含卸载提示）、`docker-config`（`daemon.json` 写入前后镜像源与备份路径）、`project`（AI 创建的项目目录与方式/版本）、`frontend`（AI 拉取的前端仓库）、`middleware`（AI 启动的容器/卷/网络/镜像 vs 原有容器）、`config` / `project-file`（init 新建/修改的项目文件及回滚方式：删除文件 / 备份还原 / `git checkout`）、`init`（汇总）。
 - **脚本自动留痕**：`install_env.py`、`docker_mirror.py`、`create_project.py`、`clone_frontend.py`、`setup_frontend_env.py` 带 `--record <record_id>` 时会在成功后自动追加事件；`scan-init` 负责 init 前后的文件/中间件对比。台账写入失败只告警，不影响主流程，但必须如实告知用户留痕不完整。
 - **查看**：`python <skill>/scripts/ai_record.py show --record <record_id>`（或 `--project-dir <项目目录>`）；`list` 列出本机所有记录。
-- **清理/还原**：`python <skill>/scripts/ai_record.py cleanup-plan --record <record_id>`（或 `--project-dir <项目目录>`）只输出建议步骤（含受保护的原有环境清单），**不会自动执行**；`safe=false` 的步骤需用户重点确认。不要绕过台账直接删除用户原有容器、`daemon.json` 或项目外文件。
+- **清理/还原**：`python <skill>/scripts/ai_record.py cleanup-plan --record <record_id>`（或 `--project-dir <项目目录>`）只输出建议步骤（含受保护的原有环境清单），**不会自动执行**；`safe=false` 的步骤需用户重点确认。不要绕过台账直接删除用户原有容器、`daemon.json` 或项目外文件。需要交互式确认范围并实际执行「删项目 + 清 AI 环境/中间件 + 还原配置」时，交给 **`spring-taybct-uninstaller`** 技能（与本台账格式完全兼容）。
 - 已有项目但缺少记录指针时，可用 `ai_record.py attach --record <record_id> --project-dir <项目目录>` 补写指针；没有历史记录的老项目无法追溯哪些是 AI 做的，只能按 `cleanup-plan` 的通用建议人工确认。
 
 ## 新增待补充项目

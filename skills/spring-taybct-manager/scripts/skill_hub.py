@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """spring-taybct-manager 子技能检查与按需安装工具。
 
-仅管理 spring-taybct-manager 整合的 5 个业务开发技能（不含 release 等范围外技能）：
+仅管理 spring-taybct-manager 整合的 6 个业务开发与生命周期技能（不含 release 等范围外技能）：
   - spring-taybct-init
   - spring-taybct-code-maker
   - spring-taybct-MybatisX-maker
   - spring-taybct-upgrader
   - spring-taybct-packaging-tool
+  - spring-taybct-uninstaller
 
 常用用法:
   python skill_hub.py --check
   python skill_hub.py --check --json
   python skill_hub.py --list
   python skill_hub.py --install missing
-  python skill_hub.py --install spring-taybct-init spring-taybct-code-maker
+  python skill_hub.py --install spring-taybct-init spring-taybct-uninstaller
   python skill_hub.py --install spring-taybct-code-maker --force   # 需用户确认，自动备份旧目录
 """
 import argparse
@@ -39,6 +40,7 @@ SKILLS = {
     "spring-taybct-MybatisX-maker": "按数据库已有表生成纯后端 12 个 CRUD 文件并做阿里排版与规则检查",
     "spring-taybct-upgrader": "升级已有 spring-taybct 项目的框架版本与可选前端底座",
     "spring-taybct-packaging-tool": "打包后端 jar 与前端 dist，按手动/Docker/包仓库交付并生成部署方案文档",
+    "spring-taybct-uninstaller": "按 init 台账删除 init 安装的项目并清理 AI 安装的环境与配置，保留用户原有环境",
 }
 
 
@@ -98,7 +100,7 @@ def check_skills(target_dir: Path, project_dir: Path) -> dict:
 
 
 def print_check(report: dict) -> None:
-    print("spring-taybct-manager 业务开发子技能检查（用户目录: {}）".format(report["target_dir"]))
+    print("spring-taybct-manager 业务开发与生命周期子技能检查（用户目录: {}）".format(report["target_dir"]))
     for item in report["skills"]:
         mark = "OK" if item["installed"] else "MISSING"
         loc = " [{}] {}".format(item["scope"], item["path"]) if item["installed"] else " 未安装 -> 期望位置 {}".format(item["path"])
@@ -108,7 +110,7 @@ def print_check(report: dict) -> None:
         print("\n缺失 {} 个：{}".format(len(report["missing"]), ", ".join(report["missing"])))
         print("经用户同意后安装缺失项：python skill_hub.py --install missing")
     else:
-        print("\n5 个业务开发子技能均已安装。")
+        print("\n{} 个整合内子技能均已安装。".format(len(SKILLS)))
 
 
 def resolve_install_targets(raw_names, report: dict, force: bool):
@@ -200,10 +202,10 @@ def install_skills(to_install, target_dir: Path, repo_url: str, ref: str, force:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="spring-taybct-manager 子技能检查与按需安装工具（仅含 5 个业务开发技能）")
+    parser = argparse.ArgumentParser(description="spring-taybct-manager 子技能检查与按需安装工具（仅含 6 个整合内子技能）")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--check", action="store_true", help="只读检查子技能安装状态（默认动作）")
-    group.add_argument("--list", action="store_true", help="列出本聚合技能管理的 5 个子技能")
+    group.add_argument("--list", action="store_true", help="列出本聚合技能管理的 6 个子技能")
     group.add_argument("--install", nargs="+", metavar="NAME", help="安装指定技能名，或填 missing / all")
     parser.add_argument("--target-dir", default=str(default_user_skills_dir()),
                         help="用户级技能目录，默认 ~/.workbuddy/skills；项目级可传 <项目>/.workbuddy/skills")
@@ -221,7 +223,7 @@ def main() -> int:
         if args.json:
             print(json.dumps(data, ensure_ascii=False, indent=2))
         else:
-            print("spring-taybct-manager 管理的 5 个业务开发子技能：")
+            print("spring-taybct-manager 管理的 6 个业务开发与生命周期子技能：")
             for item in data:
                 print("  - {}: {}".format(item["name"], item["description"]))
         return 0
