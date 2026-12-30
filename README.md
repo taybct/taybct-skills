@@ -12,9 +12,10 @@ taybct 的 WorkBuddy / AI Agent 技能集合，采用 **一个仓库多个技能
 | [java-doc-checker](./skills/java-doc-checker/SKILL.md) | JavaDoc 生成检查与修复（注释/注解/HTML/引用/编码/构建配置）：只读检查 → 新建修复分支 → 分支内修复与验证 → 同步远端基线 → 合并回基线分支 | 检查或修复 JavaDoc 生成报错与警告、doclint 报错、@param/@return/@throws 缺失、HTML 标签不闭合、@link/@see 引用失效、注解与文档冲突、中文乱码 | `skills/java-doc-checker/` |
 | [license-compliance](./skills/license-compliance/SKILL.md) | 开源许可证与版权合规审计、修复（LICENSE / NOTICE / 源码文件头 / 复制代码归属 / THIRD-PARTY / 打包产物许可） | 检查或修复项目的 LICENSE、版权声明、Apache 2.0 规范、NOTICE、THIRD-PARTY 清单、版权链接与开发者邮箱统一（口语里说的“版本问题”也算） | `skills/license-compliance/` |
 | [spring-boot-maven-archetype](./skills/spring-boot-maven-archetype/SKILL.md) | 通过 Maven Archetype 脚手架创建可运行的 Spring Boot 工程 | 新建 Spring Boot 项目 / 生成工程骨架 / `mvn archetype:generate` / 指定 groupId、包名、Java 与 Spring Boot 版本 | `skills/spring-boot-maven-archetype/` |
-| [spring-taybct-manager](./skills/spring-taybct-manager/SKILL.md) | spring-taybct 项目经理/技术负责人角色的业务开发统一入口与路由：整合 init（初始化跑通）、code-maker（需求生成前后端/建表/权限/需求变更/预览）、MybatisX-maker（已有表纯后端 12 文件 CRUD 与规范检查）、upgrader（框架与前端底座升级）、packaging-tool（前后端打包与部署交付文档）5 个业务开发技能；只做意图识别、子技能分发、缺失检查与按需安装引导、跨阶段上下文交接，不重复实现子技能逻辑（不含 release 发版及独立 JavaDoc / 许可证 / 普通 Spring Boot 脚手架） | 开发 spring-taybct / taybct 项目但不确定用哪个子技能 / 希望统一入口统筹开发全流程 / 跨阶段连续开发（初始化后写业务、升级后做功能、做完后打包） / 检查并按需安装 taybct 业务开发子技能 / `spring-taybct-manager` | `skills/spring-taybct-manager/` |
+| [spring-taybct-manager](./skills/spring-taybct-manager/SKILL.md) | spring-taybct 项目经理/技术负责人角色的业务开发统一入口与路由：整合 init（初始化跑通）、code-maker（需求生成前后端/建表/权限/需求变更/预览）、MybatisX-maker（已有表纯后端 12 文件 CRUD 与规范检查）、upgrader（框架与前端底座升级）、packaging-tool（前后端打包与部署交付文档）、uninstaller（按 init 台账删除项目并清理 AI 安装的环境与配置、保留用户原有环境）6 个业务开发与生命周期技能；只做意图识别、子技能分发、缺失检查与按需安装引导、跨阶段上下文交接，不重复实现子技能逻辑（不含 release 发版及独立 JavaDoc / 许可证 / 普通 Spring Boot 脚手架） | 开发 spring-taybct / taybct 项目但不确定用哪个子技能 / 希望统一入口统筹开发全流程 / 跨阶段连续开发（初始化后写业务、升级后做功能、做完后打包、不用后卸载清理） / 检查并按需安装 taybct 业务开发子技能 / `spring-taybct-manager` | `skills/spring-taybct-manager/` |
 | [spring-taybct-code-maker](./skills/spring-taybct-code-maker/SKILL.md) | spring-taybct 组合代码生成与运行演示闭环（衔接 spring-taybct-init）：支持文字、Word(.doc/.docx)、图片原型/流程图、Excel、PDF（含扫描件）多格式业务需求解析与视觉识读，梳理字段与编号业务规则；模块落点遵循“默认 business/run 放通用小需求、大需求按文档标题或语义细分大类”，优先复用已有业务模块，cloud 以 `module-business` 为模板新建独立业务微服务模块（自动分配端口、挂载构建，每模块检查网关路由配置与 knife4j OpenAPI 聚合配置），single 在 `module-system` 同级的 `modules` 目录下新建非启动 jar 子模块并检查 `application-taybct.yml` 的 `taybct.serve` 请求前缀配置（自动同步 Controller 映射），前端 `modulePath`、接口权限 `url_perm` 前缀与重启范围（网关改动时含网关重启）随模块精准联动；生成前后端业务代码的同时生成正式建表 SQL 代码落盘项目 `sql/business/` 并自动读取后端数据库配置（dynamic primary、ENC(...) SM4 自动解密）建业务表、插测试数据；同步配置菜单（`sys_menu`）与接口访问权限（`sys_permission` 的 `url_perm`/`btn_perm` + `sys_role_permission` 角色授权 + Redis 权限缓存刷新）；后续需求变更支持增量同步改表结构（加列/改名保数据/改精度长度/授权删列前备份）与刷写存量数据、upsert 测试数据、同步接口权限并输出迁移与回滚 SQL，再基于自动备份 diff 合并业务代码 → 编译验证 → cloud 保 4 基础服务精准重启本次涉及模块（single 重启唯一后端）+ 重启前端 → 浏览器预览 | 在 taybct 项目里按需求或需求文档（Word/图片/Excel/PDF）生成前后端功能与表代码并跑起来 / 大需求按业务大类拆分或新建业务模块 / 按后端配置生成业务表和测试数据 / 配置菜单和接口访问权限 / 后续需求变更同步修改表结构和数据并更新业务代码 / 接着 spring-taybct-init 初始化的项目做业务功能 | `skills/spring-taybct-code-maker/` |
-| [spring-taybct-init](./skills/spring-taybct-init/SKILL.md) | spring-taybct 项目初始化与本地启动闭环：按需安装 Docker、JDK 21、Python、Git、Maven、Node；选择 cloud（微服务）/ single（单体）、源码来源（Gitee 克隆保留更新源 / Maven archetype 生成）与框架版本（默认最新，可选历史版本如 3.5.5）；接入本地前端文件夹；执行 init → run → verify | 初始化 taybct 项目 / 本地启动 cloud 或 single / 从零安装 Docker 与 Java 环境 / 用 archetype 生成 taybct 项目 / 用指定版本初始化 / 启动前端并跑通 verify | `skills/spring-taybct-init/` |
+| [spring-taybct-init](./skills/spring-taybct-init/SKILL.md) | spring-taybct 项目初始化与本地启动闭环：按需安装 Docker、JDK 21、Python、Git、Maven、Node、nvm；选择 cloud（微服务）/ single（单体）、源码来源（Gitee 克隆保留更新源 / Maven archetype 生成）与框架版本（默认最新，可选历史版本如 3.5.5）；支持私有前端模板仓库 token 拉取或本地前端；执行 init → run → verify；全程用 `ai_record.py` 记录 AI 操作台账（基线 vs AI 新增），供后续清理还原依据 | 初始化 taybct 项目 / 本地启动 cloud 或 single / 从零安装 Docker 与 Java 环境 / 用 archetype 生成 taybct 项目 / 用指定版本初始化 / 启动前端并跑通 verify / 查看 init 操作台账 | `skills/spring-taybct-init/` |
+| [spring-taybct-uninstaller](./skills/spring-taybct-uninstaller/SKILL.md) | 按 `spring-taybct-init` 的 AI 操作台账（`~/.taybct/ai-records/` 与 `.taybct/ai-record.json`）删除/卸载 init 安装的项目，并清理台账记录由 AI 安装的环境组件（Java/Docker/Maven/nvm/Node 等）、init 启动的 Docker 中间件容器/网络与可选卷/镜像、`daemon.json` 镜像源配置、init 新建/修改的配置文件与克隆前端目录；严格只清「有记录 + AI 新增 + 非基线原有」的内容，用户原有工具/容器/目录/前端/配置一律保护；默认只读输出「待清理 + 严格保护 + 人工跟进」计划，确认范围后才执行 | 删除 taybct 项目 / 卸载 spring-taybct-init 安装的项目 / 删除项目并把 init 装的环境一起清掉 / 删除项目并还原环境 / 清理 init 创建的 Docker 容器与镜像源配置 / `spring-taybct-uninstaller` | `skills/spring-taybct-uninstaller/` |
 | [spring-taybct-MybatisX-maker](./skills/spring-taybct-MybatisX-maker/SKILL.md) | 按项目内 MyBatisX 模板（Controller-Service-Mapper-MP3，已固化 12 条规则）从数据库表生成整套后端 CRUD 代码（domain、controller、service 接口/实现、mapper 接口/XML、Add/Update/QueryDTO、QueryBody、POI 导入/导出，共 12 个文件）；自动执行阿里巴巴 Java 规范排版与 12 条规则检查，再由 AI 按复核清单逐项复核、修复并完成编译验证 | 用 MyBatisX 生成代码 / 按模板生成 CRUD / 生成 t_xxx 的 domain、controller、service、mapper、DTO / 生成后按阿里规范排版并检查 / 指定表重建后端代码 | `skills/spring-taybct-MybatisX-maker/` |
 | [spring-taybct-packaging-tool](./skills/spring-taybct-packaging-tool/SKILL.md) | Spring Boot / TayBct 项目打包与交付：询问项目路径，双构建默认 Gradle、复用已有打包配置或按分支规约补齐；询问是否将源码打进可执行 jar 与 resources 排除项、是否打包前端（选是再按 `config.json` 等配置选择打包配置，前端 dist+zip 与 jar 一起交付）；手动部署时再询问是否交付 `*-sources.jar`；按手动/Docker/自定义包仓库/自定义方式交付，并始终生成完整部署方案文档（环境、中间件、启动脚本、前端部署方案与注意事项） | 打包项目 / 打 jar 包 / 打包前端 / config.json 打包配置 / 前端 dist / 构建产物 / 排除 resources 文件 / 手动部署 / 发送到 Docker 或自定义包仓库 / 生成部署文档 | `skills/spring-taybct-packaging-tool/` |
 | [spring-taybct-release](./skills/spring-taybct-release/SKILL.md) | taybct 框架版本发布（tools → cloud / single）：先问发布模式——仅本地测试（版本同步、本地安装、archetype 与示例验证，不推远端/不上 Central/不写日志）或正式发线上（Maven 中央仓库上传与校验、archetype 发布、tag 与多平台 Release、博客发布日志）；分支收口后必过开源协议与 JavaDoc 两道门禁（复用 license-compliance / java-doc-checker），线上发布收尾清理分支规约临时分支并切回 dev / cloud / single | 发版 / 本地发布 / 本地测试 / 升版本号 / 发布到 Maven 中央仓库 / 打 tag 与写 Release 发布日志 / 更新博客发布日志 | `skills/spring-taybct-release/` |
@@ -86,10 +87,14 @@ taybct-skills/
     │       ├── templates-and-paths.md   # 模板变量、模块落点、端口与网关路由前缀说明
     │       └── business-customization.md # 业务扩展编码规范与 Git 分支规约
     ├── spring-taybct-init/
-    │   ├── SKILL.md                # 技能入口（选择流程、红线、阶段总览）
+    │   ├── SKILL.md                # 技能入口（选择流程、红线、阶段总览、AI 留痕规则）
     │   ├── scripts/
-    │   │   ├── check_env.py        # 只读环境探测（Docker/JDK 21/Python/Git/Maven/Node/前端）
-    │   │   ├── install_env.py      # 按系统安装缺失组件（默认只打印计划）
+    │   │   ├── check_env.py        # 只读环境探测（Docker/JDK 21/Python/Git/Maven/Node/nvm/前端）
+    │   │   ├── install_env.py      # 按系统安装缺失组件（默认只打印计划，--record 留痕）
+    │   │   ├── ai_record.py        # AI 操作台账：baseline 基线、scan-init 对比、show、cleanup-plan、list
+    │   │   ├── docker_mirror.py    # Docker 国内镜像源顺序探测与备份写入（--record 留痕）
+    │   │   ├── clone_frontend.py   # 用 token 拉取私有前端模板仓库（token 不落盘，--record 留痕）
+    │   │   ├── setup_frontend_env.py # 通过 nvm 安装/切换项目所需 Node 并激活包管理器
     │   │   ├── create_project.py   # 按注册表 git 克隆或 Maven archetype 生成项目（支持 --framework-version）
     │   │   ├── list_versions.py    # 列出可选框架版本（git tag / archetype 版本）
     │   │   └── frontend_info.py    # 探测本地前端文件夹（包管理器/端口/代理/Node 版本）
@@ -98,6 +103,12 @@ taybct-skills/
     │       ├── environment.md      # Windows/macOS/Linux 环境安装与验证
     │       ├── workflow.md         # 创建、init 顺序、run、前端、verify、升级
     │       └── troubleshooting.md  # 常见问题与排查
+    ├── spring-taybct-uninstaller/
+    │   ├── SKILL.md                # 技能入口（红线、只读计划→确认范围→执行→复核四阶段、保护用户原有环境）
+    │   ├── scripts/
+    │   │   └── uninstall.py        # 按 init 台账生成只读清理计划并在确认后执行（三重保护校验、幂等、报告与台账归档）
+    │   └── references/
+    │       └── safety-and-ledger.md # 台账字段与清理映射、daemon.json 三分支策略、sudo/UAC/共享环境等边界说明
     ├── spring-taybct-MybatisX-maker/
     │   ├── SKILL.md                # 技能入口（红线、确认参数 → 生成流水线 → AI 复核 → 交付）
     │   ├── scripts/
@@ -128,7 +139,7 @@ taybct-skills/
     │       ├── deploy-guide.md         # 环境/中间件/启动脚本/前端部署/注意事项
     │       └── docker-and-registry.md  # Docker 与自定义包仓库交付细则
     ├── spring-taybct-manager/
-    │   ├── SKILL.md                # 技能入口（5 个业务开发子技能路由矩阵、歧义澄清、缺失安装引导与交接红线）
+    │   ├── SKILL.md                # 技能入口（6 个业务开发与生命周期子技能路由矩阵、歧义澄清、缺失安装引导与交接红线）
     │   ├── scripts/
     │   │   └── skill_hub.py        # 子技能只读安装检查与按需稀疏拉取安装（--force 覆盖自动备份到技能目录外）
     │   └── references/

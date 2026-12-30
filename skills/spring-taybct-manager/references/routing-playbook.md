@@ -11,6 +11,12 @@
 - “用 Maven archetype 生成 taybct 项目 / 用 3.5.5 版本初始化 taybct”
 - “从私有前端模板仓库拉前端（token）/ 用我本地前端文件夹把 taybct 跑起来”
 
+### spring-taybct-uninstaller
+- “把 spring-taybct-init 装的项目删掉 / 删除 taybct 项目并清理环境”
+- “不要这个项目了，把当时 AI 帮我装的 Java/Docker/镜像源配置一起清掉，我自己原来装的别动”
+- “项目目录已经删了，把 init 留下的 Docker 容器和 daemon.json 配置还原一下”
+- “卸载 taybct 项目并还原环境 / 清理 init 创建的中间件容器和配置 / spring-taybct-uninstaller”
+
 ### spring-taybct-code-maker
 - “根据这份 Word/PDF/Excel/原型图/流程图在 taybct 项目里做一套 XX 管理功能并跑起来”
 - “帮我做个 XX 功能，要建表、插点测试数据、配菜单和接口权限、能登录后台看到页面”
@@ -67,6 +73,12 @@
 1. 先用 `spring-taybct-MybatisX-maker` 生成 12 个后端文件并完成排版、规则检查和 AI 复核。
 2. 用户后续说“这些表还要配菜单权限和前端页面跑起来”时，转 `spring-taybct-code-maker`（方式 B 读已有表），提醒 code-maker 会自动备份已有同名文件并基于模板 diff/合并，按其覆盖确认流程执行。
 
+### 剧本 D：项目下线与环境清理还原（init → uninstaller）
+1. 用户表示通过 `spring-taybct-init` 搭建的项目不再需要，要求删除项目并清理当时 AI 安装的环境与配置。
+2. 交接上下文时给出：项目绝对路径（或 `record_id`，项目已被手动删除时 `record_id` 尤其重要）、用户是否要连系统环境（Java/Docker/nvm 等）一起卸载、是否有还要保留的业务代码/数据库数据。
+3. 交给 `spring-taybct-uninstaller` 后，严格按它的流程先跑只读计划，向用户展示「待清理 / 严格保护（用户原有环境）/ 人工跟进」三栏清单，经 `AskUserQuestion` 确认清理档位与可选卷/镜像/组件后再加 `--yes` 执行。
+4. 注意：若用户只是嫌端口冲突或想重跑初始化，不要走 uninstaller（会删容器/配置/环境），走 `spring-taybct-init` 重新幂等 `init` 即可。
+
 ## 4. 子技能安装与降级执行细节
 
 ### skill_hub.py 命令速查
@@ -78,11 +90,11 @@ python scripts/skill_hub.py --check
 # JSON 输出，供脚本化解析（有缺失项时退出码仍为 0）
 python scripts/skill_hub.py --check --json
 
-# 查看本聚合技能支持管理的 5 个子技能清单
+# 查看本聚合技能支持管理的 6 个子技能清单
 python scripts/skill_hub.py --list
 
 # 安装指定技能（仅未安装项，已存在的自动跳过）
-python scripts/skill_hub.py --install spring-taybct-init spring-taybct-upgrader
+python scripts/skill_hub.py --install spring-taybct-init spring-taybct-upgrader spring-taybct-uninstaller
 
 # 安装全部缺失的整合内技能
 python scripts/skill_hub.py --install missing
