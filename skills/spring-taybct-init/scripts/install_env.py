@@ -264,7 +264,16 @@ def main(argv=None):
                         help="要安装的组件：%s（可重复或用逗号分隔）" % ", ".join(COMPONENTS))
     parser.add_argument("--dry-run", action="store_true", help="只打印命令，不执行")
     parser.add_argument("--yes", action="store_true", help="确认执行安装命令")
+    parser.add_argument("--record", default="", help="AI 操作记录 id/路径（ai_record.py baseline 生成；安装后自动写入留痕）")
     args = parser.parse_args(argv)
+
+    recorder = None
+    if args.record:
+        try:
+            import ai_record
+            recorder = ai_record
+        except Exception as exc:
+            print("[WARN] 无法加载 ai_record，跳过操作留痕: %s" % exc)
 
     components = []
     for raw in args.component:
@@ -295,7 +304,16 @@ def main(argv=None):
         if not items:
             print("  [MANUAL] 无法自动安装，请按 references/environment.md 手动处理")
             failed = True
+            if recorder and args.record and args.yes and not args.dry_run:
+                recorder.safe_append_event(
+                    args.record, category="env", action="install", target=component,
+                    by_ai=True, pre_existing=False, status="manual",
+                    detail={"os": os_kind, "ok": False, "reason": "无自动安装方案", "notes": notes},
+                    rollback={},
+                )
             continue
+        executed_cmds = []
+        comp_ok = True
         for cmd, needs_root in items:
             display = " ".join(shlex.quote(str(x)) for x in cmd)
             if args.dry_run or not args.yes:
@@ -303,7 +321,18 @@ def main(argv=None):
             else:
                 if run_item(cmd, needs_root, os_kind) != 0:
                     failed = True
+                    comp_ok = False
+                    executed_cmds.append({"cmd": display, "ok": False})
                     break
+                executed_cmds.append({"cmd": display, "ok": True})
+        if recorder and args.record and args.yes and not args.dry_run:
+            hint = recorder.uninstall_hint(component, os_kind) if hasattr(recorder, "uninstall_hint") else ""
+            recorder.safe_append_event(
+                args.record, category="env", action="install", target=component,
+                by_ai=True, pre_existing=False, status="ok" if comp_ok else "failed",
+                detail={"os": os_kind, "ok": comp_ok, "commands": executed_cmds, "notes": notes},
+                rollback={"type": "uninstall_hint", "component": component, "command": hint},
+            )
 
     if args.dry_run or not args.yes:
         print("\n以上为安装计划；确认后使用 --yes 执行。")

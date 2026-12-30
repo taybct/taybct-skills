@@ -85,6 +85,21 @@ python <skill>/scripts/setup_frontend_env.py --dir <dir> --yes --json
 - `setup_frontend_env.py` 的版本选择：`engines.node` 为精确版本直接用；`^`/`~`/`20.x` 锁定主版本；`>=18` 等范围优先选满足范围的 LTS 主版本；未声明用最新 LTS。当前 Node 不满足时执行 `nvm install/use`（macOS/Linux 同时设置 `nvm alias default`），并激活包管理器：`corepack enable && corepack prepare <packageManager 字段> --activate`（无 corepack 时 `npm install -g <spec>`）。
 - 用户拒绝安装 nvm 或 nvm 安装失败时：若系统 Node 版本已满足要求，可退回 `install_env.py --component node,pnpm|yarn` 直接安装；否则如实说明阻塞原因。
 
+## 1.3 操作留痕（AI 安装 vs 用户原有）
+
+任何安装/配置/写文件之前，先创建基线记录，之后所有脚本带 `--record <record_id>`：
+
+```bash
+python <skill>/scripts/ai_record.py baseline --project-dir <项目目录> --project <cloud|single> --mode <git|archetype> [--frontend-dir <前端目录>] --json
+python <skill>/scripts/install_env.py --component java,docker --yes --record <record_id>
+python <skill>/scripts/docker_mirror.py --yes --restart --record <record_id> --json
+python <skill>/scripts/setup_frontend_env.py --dir <前端目录> --yes --record <record_id> --json
+```
+
+- 基线记录操作前已有的工具及版本、`daemon.json` 是否存在/镜像源、容器/卷/网络/镜像、目标目录状态；`install_env.py` 等脚本只把本次 AI 安装/写入的内容追加为事件（含卸载提示、备份路径）。
+- 后续 `ai_record.py show --record <record_id>` 可区分「AI 安装的组件」与「用户原有工具」；`cleanup-plan` 只给出清理 AI 创建内容的建议命令，不自动执行。
+- 台账在 `~/.taybct/ai-records/`，不随项目删除而丢失。
+
 ## 2. Windows
 
 推荐使用 Windows 10 2004+ / Windows 11，自带 `winget`。

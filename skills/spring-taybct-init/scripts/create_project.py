@@ -307,15 +307,23 @@ def main(argv=None):
     parser.add_argument("--package", help="archetype 模式基础包名（默认同 groupId）")
     parser.add_argument("--archetype-version", help="兼容旧参数：指定 archetype 版本（等价于 archetype 模式 --framework-version）")
     parser.add_argument("--archetype-catalog", help="传递给 Maven 的 archetypeCatalog（如 local，测试/离线用）")
+    parser.add_argument("--record", default="", help="AI 操作记录 id/路径（创建成功后自动写入留痕）")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args(argv)
 
+    dir_existed = False
+    dir_was_empty = False
     try:
         projects = load_projects()
         if args.project not in projects:
             raise RuntimeError("未知项目类型: %s（可用: %s）" % (args.project, ", ".join(projects.keys())))
         project = projects[args.project]
         target = Path(args.dir).expanduser().resolve()
+        dir_existed = target.exists()
+        try:
+            dir_was_empty = bool(dir_existed and target.is_dir() and not any(target.iterdir()))
+        except OSError:
+            dir_was_empty = False
         warnings = []
         if args.mode == "git":
             source = create_git(project, target, args.branch, args.framework_version, warnings)
@@ -349,6 +357,33 @@ def main(argv=None):
             "warnings": warnings,
             **source,
         }
+        if args.record:
+            try:
+                import ai_record
+                ev = ai_record.safe_append_event(
+                    args.record, category="project", action="create", target=str(target),
+                    by_ai=True, pre_existing=dir_existed,
+                    detail={
+                        "project": args.project,
+                        "mode": args.mode,
+                        "framework_version": framework_version,
+                        "source": source.get("source"),
+                        "repo_url": source.get("repo_url", ""),
+                        "archetype": source.get("archetype", ""),
+                        "dir_existed_before": dir_existed,
+                        "dir_was_empty_before": dir_was_empty,
+                    },
+                    rollback={
+                        "type": "remove-dir",
+                        "path": str(target),
+                        "safe": (not dir_existed) or dir_was_empty,
+                        "note": "目录由 AI 创建（创建前不存在或为空），删除项目时可整体移除",
+                    },
+                )
+                result["recorded"] = ev is not None
+            except Exception as exc:
+                result["warnings"].append("写入 AI 操作记录失败（不影响项目创建）: %s" % exc)
+                result["recorded"] = False
     except Exception as exc:
         if args.json:
             print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))

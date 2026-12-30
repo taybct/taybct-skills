@@ -244,6 +244,7 @@ def main(argv=None):
     parser.add_argument("--restart", action="store_true", help="写入后尝试重启 Docker（配合 --yes）")
     parser.add_argument("--no-probe", action="store_true", help="不探测镜像站可达性，直接使用候选列表")
     parser.add_argument("--probe-timeout", type=float, default=4.0, help="单个镜像站探测超时秒数（默认 4）")
+    parser.add_argument("--record", default="", help="AI 操作记录 id/路径（写入配置后自动写入留痕）")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args(argv)
 
@@ -276,6 +277,8 @@ def main(argv=None):
         return 1
 
     existing = read_mirrors(config_path)
+    existing_before = list(existing)
+    existed_before_file = config_path.is_file()
 
     reachable = []
     unreachable = []
@@ -403,6 +406,35 @@ def main(argv=None):
         "warnings": warnings,
         "next_steps": next_steps,
     }
+
+    recorded = False
+    if args.record and written:
+        try:
+            import ai_record
+            ev = ai_record.safe_append_event(
+                args.record, category="docker-config", action="update", target=str(config_path),
+                by_ai=True, pre_existing=existed_before_file,
+                detail={
+                    "path": str(config_path),
+                    "existed_before": existed_before_file,
+                    "mirrors_before": existing_before,
+                    "mirrors_after": final_mirrors,
+                    "backup_path": str(backup) if backup else "",
+                    "restart_attempted": restart_attempted,
+                    "restart_ok": restart_ok,
+                },
+                rollback={
+                    "type": "restore-file",
+                    "path": str(config_path),
+                    "existed_before": existed_before_file,
+                    "backup_path": str(backup) if backup else "",
+                    "note": "恢复 AI 写入前的 daemon.json（若原本不存在则删除该文件）并重启 Docker",
+                },
+            )
+            recorded = ev is not None
+        except Exception as exc:
+            warnings.append("写入 AI 操作记录失败（不影响配置写入）: %s" % exc)
+    result["recorded"] = recorded
 
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))

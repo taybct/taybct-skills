@@ -310,6 +310,7 @@ def main(argv=None):
     parser.add_argument("--package-manager", default="auto", choices=("auto", "pnpm", "yarn", "npm", "bun"),
                         help="覆盖包管理器（默认按项目 packageManager/lockfile 自动判断）")
     parser.add_argument("--yes", action="store_true", help="确认执行计划（执行 nvm 安装与包管理器激活）")
+    parser.add_argument("--record", default="", help="AI 操作记录 id/路径（执行成功后自动写入留痕）")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args(argv)
 
@@ -420,6 +421,34 @@ def main(argv=None):
     base["executed"] = True
     base["logs"] = logs
     base["after"] = {"node": node_after, "package_manager": pm_after}
+    if args.record:
+        try:
+            import ai_record
+            if plan["node"]["action"] == "install":
+                node_target = plan["node"].get("target") or node_after
+                ai_record.safe_append_event(
+                    args.record, category="env", action="node-install",
+                    target="node@%s" % node_target, by_ai=True, pre_existing=False,
+                    detail={"frontend_dir": info["dir"], "requested": plan["node"].get("required", ""),
+                            "target": node_target, "node_after": node_after,
+                            "commands": ["nvm install %s" % node_target, "nvm use %s" % node_target]},
+                    rollback={"type": "nvm-uninstall", "version": node_target,
+                              "note": "如无其他项目使用该 Node 版本，可执行 nvm uninstall %s" % node_target},
+                )
+            if plan["package_manager"]["action"] == "activate":
+                spec = plan["package_manager"].get("spec") or plan["package_manager"].get("name")
+                ai_record.safe_append_event(
+                    args.record, category="env", action="pm-activate", target=spec,
+                    by_ai=True, pre_existing=False,
+                    detail={"frontend_dir": info["dir"], "package_manager": plan["package_manager"].get("name"),
+                            "spec": spec, "version_after": pm_after},
+                    rollback={"type": "pm-deactivate", "spec": spec,
+                              "note": "由 corepack 激活；如需撤销可执行 corepack disable（先确认无其他项目依赖）"},
+                )
+            base["recorded"] = True
+        except Exception as exc:
+            base["warnings"].append("写入 AI 操作记录失败（不影响前端环境安装）: %s" % exc)
+            base["recorded"] = False
     base["next_steps"] = [
         "重新打开终端/AI 会话（使 nvm 默认版本与 PATH 生效），再运行：",
         "python scripts/check_env.py --project <cloud|single> --mode <git|archetype> --frontend \"%s\" --json" % info["dir"],

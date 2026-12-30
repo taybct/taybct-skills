@@ -83,7 +83,17 @@
 | `docker-compose 与兼容矩阵` FAIL | `docker-compose.yml` 的镜像/版本/端口与 `spec/compatibility-matrix.yaml` 不一致；按规约修正 |
 | `spec 规约文件` / `AI 规约文件` FAIL | 缺少 `spec/` 三件套、`AGENTS.md` 或 `llms.txt`；检查是否被误删 |
 
-## 7. 原则
+## 7. AI 操作留痕
+
+| 现象 | 原因 / 处理 |
+|---|---|
+| 忘记执行 `ai_record.py baseline` | 尽快补建基线已无法追溯操作前状态；如实告知用户该次记录不完整，后续清理只依据已记录事件并逐项人工确认 |
+| 脚本输出 `写入 AI 操作记录失败` | 台账目录不可写或 `--record` id 不存在；检查 `~/.taybct/ai-records/` 权限/`TAYBCT_AI_RECORD_DIR`，用 `ai_record.py list` 确认 `record_id` 后手动 `ai_record.py add` 补记 |
+| `scan-init --phase after` 报未执行 before | 必须先在 `init` 前执行 `scan-init --phase before`；若已错过，用 `ai_record.py add` 手工补记并注明 |
+| `cleanup-plan` 显示原有容器/配置受保护 | 正常：基线中已存在的容器、文件标记 `pre_existing=true`，清理计划不会处理；不要用 `docker compose down` 或删除整个 `.docker`/项目外文件 |
+| 项目内没有 `.taybct/ai-record.json` | 执行 `ai_record.py attach --record <record_id> --project-dir <项目目录>` 补写指针；台账本身在 `~/.taybct/ai-records/` 不受影响 |
+
+## 8. 原则
 
 - 任何失败都先读错误输出/日志定位，不要盲目重试或绕过校验。
 - 修复后重新执行对应阶段并如实汇报；`init` 可重复执行，`run` 会先停止上次由它启动的进程。

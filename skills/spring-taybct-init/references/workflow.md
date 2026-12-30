@@ -68,7 +68,9 @@ python <skill>/scripts/clone_frontend.py --dir D:/dev/frontend/app --repo https:
 
 ## 3. init 执行顺序（`python taybct.py init`）
 
-> 执行 `init` 前应先完成 Docker 国内镜像源配置：`python <skill>/scripts/docker_mirror.py --json` 查看，确认后 `--yes --restart` 写入并重启，再用 `docker info` 确认 `Registry Mirrors` 生效。未配置时直连 Docker Hub 拉取镜像可能非常慢甚至超时（详见 `references/environment.md`「Docker 国内镜像源」）。
+> 执行 `init` 前应先完成 Docker 国内镜像源配置：`python <skill>/scripts/docker_mirror.py --json` 查看，确认后 `--yes --restart --record <record_id>` 写入并重启，再用 `docker info` 确认 `Registry Mirrors` 生效。未配置时直连 Docker Hub 拉取镜像可能非常慢甚至超时（详见 `references/environment.md`「Docker 国内镜像源」）。
+>
+> 执行 `init` 前后必须调用 `ai_record.py scan-init` 记录操作留痕（见第 9 节）：`--phase before` 在 `init` 前、`--phase after --scaffold <cloud|single>` 在 `init` 后（失败也执行以记录部分结果）。
 
 1. **识别项目**：定位项目根目录（含 `spec/framework-spec.json`），读取脚手架类型（`cloud` / `single`）与框架版本。
 2. **解析服务**：必需服务（cloud：Nacos、Redis、PostgreSQL；single：PostgreSQL、Redis）+ `--with` 选装（`mq`、`es`、`logstash`/`elk`、`rustfs`）。
@@ -218,28 +220,80 @@ python taybct.py verify
 
 没有框架更新源。升级方式：用新版本 archetype 生成临时项目，对比 `spec/changelog.json` 与模板差异（配置、脚本、依赖），把业务代码迁移过去；如已 `git init`，建议先提交基线便于对比。
 
-## 9. 完整命令速查
+## 9. AI 操作留痕与删除/还原依据
+
+初始化过程中 AI 会改系统环境、写 Docker 配置、创建目录、启动中间件、生成/修改项目配置；这些操作都必须记录到台账，后续用户删除项目或还原环境时，只处理 AI 创建的内容，不破坏用户原有环境。
+
+### 9.1 记录流程
 
 ```bash
+# 1) 阶段 0 确定目录后、任何 AI 操作之前：记录基线（已有工具/版本、daemon.json、容器/卷/网络/镜像、目录状态）
+python <skill>/scripts/ai_record.py baseline --project-dir <项目目录> --project <cloud|single> --mode <git|archetype> [--frontend-dir <前端目录>] --json
+
+# 2) 后续脚本都带 --record <record_id>，成功后自动追加事件：
+python <skill>/scripts/install_env.py --component java,docker --yes --record <record_id>
+python <skill>/scripts/docker_mirror.py --yes --restart --record <record_id> --json
+python <skill>/scripts/create_project.py --project cloud --mode git --dir <项目目录> --record <record_id> --json
+python <skill>/scripts/clone_frontend.py --dir <前端目录> --token <token> --record <record_id> --json
+python <skill>/scripts/setup_frontend_env.py --dir <前端目录> --yes --record <record_id> --json
+
+# 3) init 前记录文件/配置/中间件基线（会备份已有 keys/sqlite/sql/nacos 配置）
+python <skill>/scripts/ai_record.py scan-init --record <record_id> --project-dir <项目目录> --phase before --json
+cd <项目目录> && python taybct.py init [--with ...]
+# 4) init 后对比并记录：新建/修改的配置文件、AI 启动的容器/卷/网络/镜像、原有容器
+python <skill>/scripts/ai_record.py scan-init --record <record_id> --project-dir <项目目录> --phase after --scaffold <cloud|single> --json
+```
+
+- 台账位置：`~/.taybct/ai-records/<record_id>.json`（`TAYBCT_AI_RECORD_DIR` 可覆盖），备份在 `~/.taybct/ai-records/backups/<record_id>/`；项目内 `.taybct/ai-record.json` 仅保存指向台账的指针，删除项目后台账与备份仍在。
+- `scan-init --phase after` 只把「基线中没有」或「init 后新增/变化」的内容记为 AI 操作；init 前已有的容器/文件标记 `pre_existing=true`，清理时受保护。
+- 已有项目/补写指针：`python <skill>/scripts/ai_record.py attach --record <record_id> --project-dir <项目目录> --json`。
+
+### 9.2 查看与清理/还原
+
+```bash
+# 查看摘要：哪些是 AI 安装/创建/修改的，哪些是用户原有
+python <skill>/scripts/ai_record.py show --record <record_id>
+python <skill>/scripts/ai_record.py show --project-dir <项目目录>
+
+# 生成删除项目/还原环境的建议步骤（只输出计划，不自动执行任何删除/还原）
+python <skill>/scripts/ai_record.py cleanup-plan --record <record_id>
+python <skill>/scripts/ai_record.py cleanup-plan --project-dir <项目目录>
+
+# 列出本机全部记录
+python <skill>/scripts/ai_record.py list
+```
+
+`cleanup-plan` 输出包含：受保护的用户原有内容（`pre_existing_protected`：原有工具、原有中间件容器、原有未改动配置）、按顺序的建议步骤（停止后端、恢复/删除 `daemon.json`、只删除 AI 启动的容器/卷/网络/镜像、删除 AI 拉取的前端目录与 AI 创建的项目目录、还原/删除项目内 AI 新建或修改的配置、AI 安装组件的卸载提示）。`safe=false` 的步骤（删除卷/镜像/项目目录、卸载组件、删除 AI 新建的 `daemon.json`）必须由用户明确确认后才能执行；不要用 `docker compose down` 代替按容器名清理，以免误删用户原有容器。
+
+## 10. 完整命令速查
+
+```bash
+# 操作留痕（最先执行 baseline；后续脚本带 --record <record_id>）
+python <skill>/scripts/ai_record.py baseline --project-dir <target> --project cloud --mode git --frontend <frontend> --json
+python <skill>/scripts/ai_record.py scan-init --record <record_id> --project-dir <target> --phase before --json
+python <skill>/scripts/ai_record.py scan-init --record <record_id> --project-dir <target> --phase after --scaffold cloud --json
+python <skill>/scripts/ai_record.py show --record <record_id>
+python <skill>/scripts/ai_record.py cleanup-plan --record <record_id>
+
 # 环境
 python <skill>/scripts/check_env.py --project cloud --mode git --frontend <dir> --json
 python <skill>/scripts/install_env.py --component java,docker --dry-run
-python <skill>/scripts/install_env.py --component java,docker --yes
+python <skill>/scripts/install_env.py --component java,docker --yes --record <record_id>
 
 # Docker 国内镜像源（默认只读，--yes 备份并写入，--restart 重启 Docker）
 python <skill>/scripts/docker_mirror.py --json
-python <skill>/scripts/docker_mirror.py --yes --restart --json
+python <skill>/scripts/docker_mirror.py --yes --restart --record <record_id> --json
 
 # 创建（省略 --framework-version 为最新版本）
 python <skill>/scripts/list_versions.py --project cloud --json
-python <skill>/scripts/create_project.py --project cloud --mode git --dir <target> --json
-python <skill>/scripts/create_project.py --project cloud --mode git --dir <target> --framework-version 3.5.5 --json
-python <skill>/scripts/create_project.py --project single --mode archetype --dir <target> --json
-python <skill>/scripts/create_project.py --project single --mode archetype --dir <target> --framework-version 3.5.5 --json
+python <skill>/scripts/create_project.py --project cloud --mode git --dir <target> --record <record_id> --json
+python <skill>/scripts/create_project.py --project cloud --mode git --dir <target> --framework-version 3.5.5 --record <record_id> --json
+python <skill>/scripts/create_project.py --project single --mode archetype --dir <target> --record <record_id> --json
+python <skill>/scripts/create_project.py --project single --mode archetype --dir <target> --framework-version 3.5.5 --record <record_id> --json
 
 # 前端私有模板仓库（token 可向框架维护者申请；不回显、不落盘）
-python <skill>/scripts/clone_frontend.py --dir <frontend> --token <token> --json
-TAYBCT_FRONTEND_TOKEN=<token> python <skill>/scripts/clone_frontend.py --dir <frontend> --json
+python <skill>/scripts/clone_frontend.py --dir <frontend> --token <token> --record <record_id> --json
+TAYBCT_FRONTEND_TOKEN=<token> python <skill>/scripts/clone_frontend.py --dir <frontend> --record <record_id> --json
 
 # 初始化 / 启动 / 校验
 cd <target>
@@ -252,9 +306,9 @@ python taybct.py run --stop
 python <skill>/scripts/check_env.py --project cloud --mode git --frontend <frontend> --json
 python <skill>/scripts/frontend_info.py --dir <frontend> --json
 python <skill>/scripts/install_env.py --component nvm --dry-run          # 未安装 nvm 时先装 nvm
-python <skill>/scripts/install_env.py --component nvm --yes
+python <skill>/scripts/install_env.py --component nvm --yes --record <record_id>
 python <skill>/scripts/setup_frontend_env.py --dir <frontend> --json     # 查看 nvm 安装 Node/包管理器计划
-python <skill>/scripts/setup_frontend_env.py --dir <frontend> --yes --json
+python <skill>/scripts/setup_frontend_env.py --dir <frontend> --yes --record <record_id> --json
 cd <frontend> && <install_command>
 cd <frontend> && <dev_command>     # 后台运行
 ```

@@ -187,11 +187,17 @@ def main(argv=None):
     parser.add_argument("--token", default="", help="可拉取代码的访问 token（或用环境变量 TAYBCT_FRONTEND_TOKEN；可向框架维护者申请）")
     parser.add_argument("--username", default="", help="token 鉴权用户名（默认 oauth2；Gitee 私人令牌可用 Gitee 用户名）")
     parser.add_argument("--timeout", type=int, default=900, help="git clone 超时秒数（默认 900）")
+    parser.add_argument("--record", default="", help="AI 操作记录 id/路径（拉取成功后自动写入留痕）")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     args = parser.parse_args(argv)
 
     token = (args.token or os.environ.get("TAYBCT_FRONTEND_TOKEN") or "").strip()
     target = Path(args.dir).expanduser().resolve()
+    target_existed = target.exists()
+    try:
+        target_was_empty = bool(target_existed and target.is_dir() and not any(target.iterdir()))
+    except OSError:
+        target_was_empty = False
 
     def emit(payload, code):
         if args.json:
@@ -251,6 +257,31 @@ def main(argv=None):
         "note": "已拉取前端模板仓库并移除 origin 中的 token；后续可按需在该目录 git pull 更新（私有库更新需重新提供 token），"
                 "然后运行 check_env.py / frontend_info.py 检查 Node、npm、pnpm、yarn 等前端环境。",
     }
+    if args.record:
+        try:
+            import ai_record
+            ev = ai_record.safe_append_event(
+                args.record, category="frontend", action="clone", target=str(target),
+                by_ai=True, pre_existing=target_existed,
+                detail={
+                    "dir": str(target),
+                    "repo_url": clean_url,
+                    "branch": branch_label,
+                    "token_persisted": False,
+                    "dir_existed_before": target_existed,
+                    "dir_was_empty_before": target_was_empty,
+                },
+                rollback={
+                    "type": "remove-dir",
+                    "path": str(target),
+                    "safe": (not target_existed) or target_was_empty,
+                    "note": "目录由 AI 克隆（克隆前不存在或为空），可整体移除",
+                },
+            )
+            payload["recorded"] = ev is not None
+        except Exception as exc:
+            payload["warnings"] = ["写入 AI 操作记录失败（不影响前端拉取）: %s" % exc]
+            payload["recorded"] = False
     return emit(payload, 0)
 
 
