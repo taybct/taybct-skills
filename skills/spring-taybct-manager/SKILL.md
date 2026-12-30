@@ -1,14 +1,14 @@
 ---
-name: spring-taybct-all
-description: spring-taybct 业务开发统一入口与路由技能，整合 spring-taybct-init（环境安装与项目初始化 init-run-verify）、spring-taybct-code-maker（按文字/Word/PDF/Excel/原型图生成前后端业务代码、建表与测试数据、菜单与接口权限、需求变更同步改表并重启预览）、spring-taybct-MybatisX-maker（按已有数据库表生成纯后端 12 个 CRUD 文件、阿里规范排版与 12 条规则检查）、spring-taybct-upgrader（已有项目升级框架版本与前端底座）、spring-taybct-packaging-tool（打包 jar 与前端 dist、部署交付与部署方案文档）5 个业务开发技能。当用户说开发/做 spring-taybct 或 taybct 项目但不确定用哪个子技能、希望统一入口统筹开发全流程、跨阶段连续开发（初始化后接着写业务、升级后继续做功能、做完功能后打包交付），或说“用 spring-taybct-all”“/spring-taybct-all”时使用。本技能只做意图识别、子技能分发、缺失检查与安装引导及阶段衔接，不重复实现子技能逻辑。不整合框架发版（spring-taybct-release）、普通 Spring Boot 脚手架（spring-boot-maven-archetype）、独立 JavaDoc 检查（java-doc-checker）与许可证合规（license-compliance）。
+name: spring-taybct-manager
+description: spring-taybct 项目经理/技术负责人角色的业务开发统一入口与路由技能，以项目管理者视角统筹并分派任务，整合 spring-taybct-init（环境安装与项目初始化 init-run-verify）、spring-taybct-code-maker（按文字/Word/PDF/Excel/原型图生成前后端业务代码、建表与测试数据、菜单与接口权限、需求变更同步改表并重启预览）、spring-taybct-MybatisX-maker（按已有数据库表生成纯后端 12 个 CRUD 文件、阿里规范排版与 12 条规则检查）、spring-taybct-upgrader（已有项目升级框架版本与前端底座）、spring-taybct-packaging-tool（打包 jar 与前端 dist、部署交付与部署方案文档）5 个业务开发技能。当用户说开发/做 spring-taybct 或 taybct 项目但不确定用哪个子技能、希望统一入口统筹开发全流程、跨阶段连续开发（初始化后接着写业务、升级后继续做功能、做完功能后打包交付），或说“用 spring-taybct-manager”“/spring-taybct-manager”以及以“项目经理/技术负责人统筹开发”的口吻提出需求时使用。本技能只做意图识别、子技能分发、缺失检查与安装引导及阶段衔接，不重复实现子技能逻辑。不整合框架发版（spring-taybct-release）、普通 Spring Boot 脚手架（spring-boot-maven-archetype）、独立 JavaDoc 检查（java-doc-checker）与许可证合规（license-compliance）。
 agent_created: true
 ---
 
-# Spring-Taybct 业务开发统一入口（spring-taybct-all）
+# Spring-Taybct 项目经理 / 技术负责人统一入口（spring-taybct-manager）
 
 ## 定位
 
-把本技能作为 **路由与编排层**：识别用户处于 taybct 开发的哪个阶段，分发到对应的子技能执行，并在多阶段任务之间传递上下文。具体流程、脚本参数、红线与验证标准一律以子技能自己的 `SKILL.md` 为唯一事实来源，不在本技能内复制或改写。
+把本技能当作项目的 **项目经理 / 技术负责人**：本身不直接写业务代码，而是负责识别需求阶段、分派给 5 个专业“工程师”子技能、协调跨阶段衔接。整体上是 **路由与编排层**：识别用户处于 taybct 开发的哪个阶段，分发到对应的子技能执行，并在多阶段任务之间传递上下文。具体流程、脚本参数、红线与验证标准一律以子技能自己的 `SKILL.md` 为唯一事实来源，不在本技能内复制或改写。
 
 ## 整合的 5 个业务开发技能
 
@@ -22,7 +22,7 @@ agent_created: true
 
 ## 明确不纳入本技能的请求（边界外直接说明，不硬路由）
 
-遇到以下诉求时，先告知用户该项不在 `spring-taybct-all` 整合范围内；若用户明确要办且本机已单独安装对应技能，经用户确认后可直接调用对应独立技能，但**不要**把它们当成 `spring-taybct-all` 的常规子流程：
+遇到以下诉求时，先告知用户该项不在 `spring-taybct-manager` 整合范围内；若用户明确要办且本机已单独安装对应技能，经用户确认后可直接调用对应独立技能，但**不要**把它们当成 `spring-taybct-manager` 的常规子流程：
 
 - **框架本体发版**（tools/cloud/single 发 Maven Central、打 tag 写 Release、发博客、本地发版测试）→ 属于 `spring-taybct-release`，不在本技能内。注意区分：业务项目打 jar/dist 部署属于 `spring-taybct-packaging-tool`（在范围内）。
 - **普通 Spring Boot 非 taybct 工程脚手架**（只要普通 Spring Boot archetype，不要 taybct）→ 属于 `spring-boot-maven-archetype`，不在本技能内。要在 Spring Boot 工程里搭 **taybct** 则走 `spring-taybct-init`（archetype 来源）。
@@ -109,7 +109,7 @@ agent_created: true
    python "<SKILL_DIR>/scripts/skill_hub.py" --install spring-taybct-init --target-dir "<项目>/.workbuddy/skills"
    ```
 
-3. 若用户要求**更新/覆盖已安装子技能**（如本地版本较旧）：先单独确认，再加 `--force` 执行；脚本会先把旧目录备份到 `~/.workbuddy/skill-backups/spring-taybct-all/<时间戳>/`（位于技能扫描目录之外，不会被当成重复技能加载），再写入新版本，并在输出中给出备份路径。
+3. 若用户要求**更新/覆盖已安装子技能**（如本地版本较旧）：先单独确认，再加 `--force` 执行；脚本会先把旧目录备份到 `~/.workbuddy/skill-backups/spring-taybct-manager/<时间戳>/`（位于技能扫描目录之外，不会被当成重复技能加载），再写入新版本，并在输出中给出备份路径。
 4. 安装完成后提示用户：新开对话可自动识别新技能；若需在当前会话立即继续，使用步骤 2 第 3 点的「读取本地 `SKILL.md`」方式继续执行，不必中断任务。
 
 ## 常见跨阶段组合（详细剧本见参考文档）
